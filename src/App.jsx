@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useLayoutEffect, useMemo } from "react";
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as XLSX from "xlsx";
 import {
   LayoutDashboard, Package, Users, CalendarCheck, Wallet, Briefcase,
@@ -1302,6 +1302,47 @@ function excelCellToNumber(v) {
   return Number.isFinite(n) ? n : 0;
 }
 
+// Converts almost anything an Excel "Date" cell might contain — a real JS
+// Date (when the workbook is read with cellDates: true), a raw serial number
+// like 46327 (what you get WITHOUT cellDates — this is what was leaking
+// through as a nonsense date before), or a typed string in dd-mm-yyyy,
+// dd/mm/yyyy or yyyy-mm-dd — into one clean ISO "YYYY-MM-DD" string. Storage
+// stays ISO throughout the app so it keeps working with <input type="date">;
+// formatDateDMY (below) is what converts ISO to dd-mm-yyyy for display.
+function excelCellToISODate(v) {
+  if (v === "" || v === null || v === undefined) return "";
+  if (v instanceof Date) {
+    if (isNaN(v.getTime())) return "";
+    // Local getters (not toISOString) — SheetJS builds Dates at local time,
+    // so UTC conversion would shift the day back in timezones ahead of UTC (IST).
+    const p = (n) => String(n).padStart(2, "0");
+    return `${v.getFullYear()}-${p(v.getMonth() + 1)}-${p(v.getDate())}`;
+  }
+  if (typeof v === "number" && Number.isFinite(v)) {
+    // Excel serial date: days since 1899-12-30 (UTC).
+    const d = new Date(Math.round((v - 25569) * 86400 * 1000));
+    return isNaN(d.getTime()) ? "" : d.toISOString().slice(0, 10);
+  }
+  const s = String(v).trim();
+  if (!s) return "";
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/); // yyyy-mm-dd
+  if (m) return `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`;
+  m = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/); // dd-mm-yyyy or dd/mm/yyyy
+  if (m) return `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+  const d = new Date(s);
+  return isNaN(d.getTime()) ? "" : d.toISOString().slice(0, 10);
+}
+
+// Displays a stored ISO "YYYY-MM-DD" date as "DD-MM-YYYY" everywhere in the
+// UI/PDF — used only for display, never for storage.
+function formatDateDMY(iso) {
+  // Records imported earlier may hold a raw Excel serial (e.g. "46327") — convert on display.
+  if (/^\d{5}$/.test(String(iso || "").trim())) iso = excelCellToISODate(Number(iso));
+  const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return iso ? String(iso) : "—";
+  return `${m[3]}-${m[2]}-${m[1]}`;
+}
+
 // Downloads a blank .xlsx with exactly the column headers the importer
 // recognises, so a purchase manager filling it in gets the format right the
 // first time instead of guessing at column names.
@@ -1331,7 +1372,7 @@ function normalizePurchaseIssue(v) {
 // new item, starting its running stock from that row's signed quantity.
 async function parseInventoryExcelFile(file, existingItems) {
   const buf = await file.arrayBuffer();
-  const wb = XLSX.read(buf, { type: "array" });
+  const wb = XLSX.read(buf, { type: "array", cellDates: true });
   const sheet = wb.Sheets[wb.SheetNames[0]];
   const rows = XLSX.utils.sheet_to_json(sheet, { defval: "" });
 
@@ -1352,7 +1393,7 @@ async function parseInventoryExcelFile(file, existingItems) {
     const material = String(getField(normRow, "material")).trim();
     if (!material) { skipped += 1; return; } // required portal field missing — omit this row
 
-    const date = String(getField(normRow, "date")).trim();
+    const date = excelCellToISODate(getField(normRow, "date"));
     const stockgroup = String(getField(normRow, "stockgroup")).trim();
     const unit = String(getField(normRow, "unit")).trim() || "pcs";
     const purchaseIssue = normalizePurchaseIssue(getField(normRow, "purchaseIssue"));
@@ -1444,6 +1485,50 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
   const [stockFilter, setStockFilter] = useState("all");
   const [sortKey, setSortKey] = useState("name");
   const [sortDir, setSortDir] = useState("asc");
+  // Scroll plumbing: a thin horizontal scrollbar strip sits ABOVE the table and
+  // stays in sync with the table's own scroll area, whose vertical scrollbar
+  // sits on the LEFT (direction:rtl on the scroller, dir="ltr" on the table
+  // itself). Because the scroller is rtl, its scrollLeft runs from -max (left
+  // edge) to 0 (right edge), so the two are mapped explicitly below.
+  const topScrollRef = useRef(null);
+  const tableScrollRef = useRef(null);
+  const tableRef = useRef(null);
+  const topSpacerRef = useRef(null);
+  const syncingRef = useRef(false);
+  const maxScrollX = () => {
+    const el = tableScrollRef.current;
+    return el ? Math.max(0, el.scrollWidth - el.clientWidth) : 0;
+  };
+  const onTopScroll = () => {
+    if (syncingRef.current || !tableScrollRef.current || !topScrollRef.current) return;
+    syncingRef.current = true;
+    tableScrollRef.current.scrollLeft = topScrollRef.current.scrollLeft - maxScrollX();
+    syncingRef.current = false;
+  };
+  const onTableScroll = () => {
+    if (syncingRef.current || !tableScrollRef.current || !topScrollRef.current) return;
+    syncingRef.current = true;
+    topScrollRef.current.scrollLeft = tableScrollRef.current.scrollLeft + maxScrollX();
+    syncingRef.current = false;
+  };
+  useLayoutEffect(() => {
+    const fit = () => {
+      if (topSpacerRef.current && tableRef.current) {
+        topSpacerRef.current.style.width = `${tableRef.current.scrollWidth}px`;
+      }
+      // Start at the left edge so Date / Material are the first columns seen.
+      if (tableScrollRef.current) tableScrollRef.current.scrollLeft = -maxScrollX();
+      if (topScrollRef.current) topScrollRef.current.scrollLeft = 0;
+    };
+    fit();
+    const onResize = () => {
+      if (topSpacerRef.current && tableRef.current) {
+        topSpacerRef.current.style.width = `${tableRef.current.scrollWidth}px`;
+      }
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
   const [fulfillingRequestId, setFulfillingRequestId] = useState(null);
   const [importResult, setImportResult] = useState(null); // { added, updated, skipped, totalRows } | { error }
   const [importing, setImporting] = useState(false);
@@ -1727,9 +1812,21 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
         </select>
       </div>
 
-      <div className="bg-white border border-neutral-200 rounded-2xl overflow-x-auto">
-        <table className="w-full text-sm min-w-[1320px]">
-          <thead className="bg-red-50 text-red-700 text-xs font-semibold uppercase tracking-wide">
+      <style>{`
+        .nova-inv-scroll::-webkit-scrollbar { width: 12px; height: 12px; }
+        .nova-inv-scroll::-webkit-scrollbar-track { background: #fef2f2; }
+        .nova-inv-scroll::-webkit-scrollbar-thumb { background: #f87171; border-radius: 6px; }
+        .nova-inv-scroll { scrollbar-color: #f87171 #fef2f2; }
+      `}</style>
+      <div className="bg-white border border-neutral-200 rounded-2xl overflow-hidden">
+        {/* Horizontal scrollbar on TOP, synced with the table below */}
+        <div ref={topScrollRef} onScroll={onTopScroll} className="nova-inv-scroll" style={{ overflowX: "auto", overflowY: "hidden", height: 14 }}>
+          <div ref={topSpacerRef} style={{ height: 1 }} />
+        </div>
+        {/* Vertical scrollbar on the LEFT; header row stays frozen while rows scroll */}
+        <div ref={tableScrollRef} onScroll={onTableScroll} className="nova-inv-scroll" style={{ maxHeight: "65vh", overflow: "auto", direction: "rtl" }}>
+        <table ref={tableRef} dir="ltr" className="w-full text-sm min-w-[1320px]">
+          <thead className="bg-red-50 text-red-700 text-xs font-semibold uppercase tracking-wide sticky top-0 z-10">
             <tr>
               <SortHeader label="Date" sortField="lastTxnDate" />
               <SortHeader label="Material" sortField="name" />
@@ -1761,7 +1858,7 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
               const alreadySentToOpex = item.sentToOpex || entries.some((e) => e.inventoryItemId === item.id);
               return (
                 <tr key={item.id} className="border-t border-neutral-100 hover:bg-neutral-50/60 transition">
-                  <td className="px-4 py-3 text-neutral-500 whitespace-nowrap">{item.lastTxnDate || "—"}</td>
+                  <td className="px-4 py-3 text-neutral-500 whitespace-nowrap">{formatDateDMY(item.lastTxnDate)}</td>
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-3">
                       <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${cc.bg}`}>
@@ -1832,6 +1929,7 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
             })}
           </tbody>
         </table>
+        </div>
       </div>
 
       {open && (
