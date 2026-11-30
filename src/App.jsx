@@ -1253,36 +1253,43 @@ function Overview({ inventory, attendance, employees, finance, orders, payments 
 }
 
 // ---------- INVENTORY ----------
-const BLANK_ITEM = { name: "", sku: "", category: "", quantity: "", unit: "pcs", reorderLevel: "", unitCost: "" };
+// Items now carry a few extra, ledger-style fields alongside the original
+// item-master fields: lastTxnDate/lastTxnType record the most recent import
+// row's Date + Purchase/Issue movement, and vendor/projectId trace where the
+// stock came from or went to. Running "quantity" is still the live stock
+// level — a Purchase adds to it, an Issue subtracts from it.
+const BLANK_ITEM = {
+  name: "", sku: "", category: "", quantity: "", unit: "pcs", reorderLevel: "", unitCost: "",
+  lastTxnDate: "", lastTxnType: "", vendor: "", projectId: "",
+};
 
 // ---- Inventory Excel import ----
 // Recognised header names per portal field (normalised: lowercased, letters/
-// digits only — so "Unit Cost", "unit_cost", "Unit-Cost (₹)" all match). Any
-// spreadsheet column that isn't in one of these lists (e.g. a serial-number
-// "S.No" column) is simply never read — it doesn't need to be excluded, it's
-// never mapped to a portal field in the first place.
+// digits only — so "Unit Cost", "unit_cost", "Purchase/Issue", "Project ID"
+// all match). Any spreadsheet column that isn't in one of these lists is
+// simply never read — it's never mapped to a portal field in the first place.
 const INVENTORY_IMPORT_ALIASES = {
-  date: ["date", "transactiondate", "entrydate"],
-  name: ["material", "materialname", "itemname", "name", "productname", "item", "product", "description"],
+  material: ["material", "materialname", "itemname", "item", "product", "productname", "name", "description"],
   unit: ["unit", "uom", "units", "measure"],
-  category: ["stockgroup", "stockgroups", "category", "cat", "type"],
-  transactionType: ["purchaseissue", "purchaseorissue", "transactiontype", "typeoftransaction", "movementtype", "transaction"],
-  quantity: ["qty", "quantity", "stockqty", "transactionqty"],
+  stockgroup: ["stockgroup", "stockgroupname", "group", "groupname", "category", "cat"],
+  purchaseIssue: ["purchaseissue", "transactiontype", "txntype", "movementtype", "inout", "type"],
+  qty: ["qty", "quantity", "stock"],
   unitCost: ["unitcost", "cost", "price", "rate", "unitprice", "costperunit", "rateperunit"],
-  totalValue: ["totalvalue", "value", "amount", "totalamount"],
-  vendor: ["vendor", "supplier", "vendorname", "suppliername"],
-  projectId: ["projectid", "project", "projectcode", "projectreference"],
-  // Legacy template aliases retained for backward compatibility.
-  sku: ["sku", "skucode", "itemcode", "code", "productcode", "partno", "partnumber"],
-  reorderLevel: ["reorderlevel", "reorderqty", "reorderpoint", "reorder", "minstock", "minimumstock", "minqty"],
+  totalValue: ["totalvalue", "total", "value", "amount"],
+  vendor: ["vendor", "supplier", "partyname", "vendorname", "suppliername"],
+  projectId: ["projectid", "project", "projectcode", "jobid", "job"],
+  date: ["date", "txndate", "transactiondate", "entrydate"],
 };
+// Exact column order/labels the user's purchase team fills in — a stock-
+// ledger row per transaction (a Purchase in, or an Issue out), not a static
+// item master.
 const INVENTORY_TEMPLATE_COLUMNS = [
   { label: "Date", key: "date" },
-  { label: "Material", key: "name" },
+  { label: "Material", key: "material" },
   { label: "Unit", key: "unit" },
-  { label: "Stockgroup", key: "category" },
-  { label: "Purchase/Issue", key: "transactionType" },
-  { label: "Qty", key: "quantity" },
+  { label: "Stockgroup", key: "stockgroup" },
+  { label: "Purchase/Issue", key: "purchaseIssue" },
+  { label: "Qty", key: "qty" },
   { label: "Unit Cost", key: "unitCost" },
   { label: "Total Value", key: "totalValue" },
   { label: "Vendor", key: "vendor" },
@@ -1294,103 +1301,109 @@ function excelCellToNumber(v) {
   const n = Number(String(v).replace(/,/g, "").replace(/[^0-9.\-]/g, ""));
   return Number.isFinite(n) ? n : 0;
 }
-function inventoryImportDate(value) {
-  if (value === "" || value === null || value === undefined) return todayISO();
-  if (typeof value === "number") {
-    const parsed = XLSX.SSF.parse_date_code(value);
-    if (parsed) return `${parsed.y}-${String(parsed.m).padStart(2, "0")}-${String(parsed.d).padStart(2, "0")}`;
-  }
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? String(value).trim() : d.toISOString().slice(0, 10);
-}
-function inventoryMovementFingerprint(rowIndex, fields) {
-  const raw = [rowIndex, ...fields].map((v) => String(v ?? "").trim().toLowerCase()).join("|");
-  let hash = 0;
-  for (let i = 0; i < raw.length; i++) hash = ((hash << 5) - hash + raw.charCodeAt(i)) | 0;
-  return `excel-${Math.abs(hash).toString(36)}`;
-}
 
-
-// Downloads a blank .xlsx with the transaction columns used by the Inventory importer.
+// Downloads a blank .xlsx with exactly the column headers the importer
+// recognises, so a purchase manager filling it in gets the format right the
+// first time instead of guessing at column names.
 function downloadInventoryTemplate() {
   exportExcel([], INVENTORY_TEMPLATE_COLUMNS.map((c) => ({ label: c.label, value: () => "" })), "Nova-Inventory-Import-Template", "Inventory");
 }
 
+// A row's "Purchase/Issue" cell is normalised to exactly "Purchase" or
+// "Issue" — anything starting with "i" (Issue, Iss, I) counts as an issue,
+// everything else (Purchase, blank, anything else) counts as a purchase.
+function normalizePurchaseIssue(v) {
+  const s = String(v || "").trim().toLowerCase();
+  return s.startsWith("i") ? "Issue" : "Purchase";
+}
 
-// Imports transaction rows (Purchase adds stock; Issue subtracts stock). Existing
-// materials are matched by name because the new template intentionally has no SKU.
-// Each imported row is also stored on the item as an inventory movement, making
-// repeat imports of the same row idempotent and preserving a simple audit trail.
+// Reads an uploaded workbook (.xlsx/.xls/.csv) and maps it onto the portal's
+// inventory fields. Any column the portal doesn't recognise (e.g. "S.No") is
+// dropped automatically since it's never looked up. Rows missing the one
+// required portal field — Material — are omitted from the import rather than
+// creating a blank/broken row.
+//
+// Each row is a stock-ledger transaction, not a snapshot of an item: a
+// "Purchase" row adds its Qty to that material's running stock, an "Issue"
+// row subtracts it. Existing items are matched by Material name + Stockgroup
+// together (so the same material name in two different stock groups stays
+// separate); a material/stockgroup combination not seen before is added as a
+// new item, starting its running stock from that row's signed quantity.
 async function parseInventoryExcelFile(file, existingItems) {
   const buf = await file.arrayBuffer();
-  const wb = XLSX.read(buf, { type: "array", cellDates: false });
+  const wb = XLSX.read(buf, { type: "array" });
   const sheet = wb.Sheets[wb.SheetNames[0]];
   const rows = XLSX.utils.sheet_to_json(sheet, { defval: "" });
-  const headers = Object.keys(rows[0] || {}).map(normalizeHeader);
-  const transactionTemplate = headers.includes("purchaseissue") || headers.includes("purchaseorissue") || headers.includes("transactiontype");
+
   const getField = (normRow, field) => {
-    for (const alias of INVENTORY_IMPORT_ALIASES[field] || []) {
+    for (const alias of INVENTORY_IMPORT_ALIASES[field]) {
       if (normRow[alias] !== undefined && String(normRow[alias]).trim() !== "") return normRow[alias];
     }
     return "";
   };
+
   const nextItems = [...existingItems];
-  let added = 0, updated = 0, skipped = 0, duplicateMovements = 0;
-  rows.forEach((row, rowIndex) => {
+  let added = 0, updated = 0, skipped = 0;
+
+  rows.forEach((row) => {
     const normRow = {};
     Object.entries(row).forEach(([k, v]) => { normRow[normalizeHeader(k)] = v; });
-    const name = String(getField(normRow, "name")).trim();
-    const qtyRaw = getField(normRow, "quantity");
-    const qty = Math.abs(excelCellToNumber(qtyRaw));
+
+    const material = String(getField(normRow, "material")).trim();
+    if (!material) { skipped += 1; return; } // required portal field missing — omit this row
+
+    const date = String(getField(normRow, "date")).trim();
+    const stockgroup = String(getField(normRow, "stockgroup")).trim();
     const unit = String(getField(normRow, "unit")).trim() || "pcs";
-    const category = String(getField(normRow, "category")).trim();
+    const purchaseIssue = normalizePurchaseIssue(getField(normRow, "purchaseIssue"));
+    const qty = excelCellToNumber(getField(normRow, "qty"));
     const unitCost = excelCellToNumber(getField(normRow, "unitCost"));
-    const totalValue = excelCellToNumber(getField(normRow, "totalValue")) || qty * unitCost;
-    const typeRaw = String(getField(normRow, "transactionType")).trim().toLowerCase();
-    const isTransactionFormat = transactionTemplate;
-    const transactionType = typeRaw.startsWith("p") || typeRaw === "in" || typeRaw === "stock in" ? "Purchase" : typeRaw.startsWith("i") || typeRaw === "out" || typeRaw === "stock out" ? "Issue" : "";
-    const date = inventoryImportDate(getField(normRow, "date"));
     const vendor = String(getField(normRow, "vendor")).trim();
     const projectId = String(getField(normRow, "projectId")).trim();
-    const sku = String(getField(normRow, "sku")).trim();
-    const reorderLevel = String(excelCellToNumber(getField(normRow, "reorderLevel")));
-    if (!name || qty <= 0 || (isTransactionFormat && !transactionType)) { skipped += 1; return; }
-    const existingIdx = sku
-      ? nextItems.findIndex((i) => (i.sku || "").trim().toLowerCase() === sku.toLowerCase())
-      : nextItems.findIndex((i) => (i.name || "").trim().toLowerCase() === name.toLowerCase());
-    let item;
+    const signedQty = purchaseIssue === "Issue" ? -qty : qty;
+
+    const existingIdx = nextItems.findIndex(
+      (i) =>
+        (i.name || "").trim().toLowerCase() === material.toLowerCase() &&
+        (i.category || "").trim().toLowerCase() === stockgroup.toLowerCase()
+    );
+
     if (existingIdx >= 0) {
-      item = { ...nextItems[existingIdx], name, category: category || nextItems[existingIdx].category, unit, unitCost: String(unitCost || nextItems[existingIdx].unitCost || 0) };
+      const prevQty = Number(nextItems[existingIdx].quantity || 0);
+      nextItems[existingIdx] = {
+        ...nextItems[existingIdx],
+        name: material,
+        category: stockgroup || nextItems[existingIdx].category,
+        unit,
+        quantity: String(prevQty + signedQty),
+        unitCost: String(unitCost || nextItems[existingIdx].unitCost || 0),
+        lastTxnDate: date || nextItems[existingIdx].lastTxnDate || "",
+        lastTxnType: purchaseIssue,
+        vendor: vendor || nextItems[existingIdx].vendor || "",
+        projectId: projectId || nextItems[existingIdx].projectId || "",
+      };
       updated += 1;
     } else {
-      item = { id: uid(), name, sku, category, quantity: "0", unit, reorderLevel: "0", unitCost: String(unitCost), inventoryMovements: [] };
+      nextItems.push({
+        id: uid(),
+        name: material,
+        sku: "",
+        category: stockgroup,
+        quantity: String(signedQty),
+        unit,
+        reorderLevel: "",
+        unitCost: String(unitCost),
+        lastTxnDate: date,
+        lastTxnType: purchaseIssue,
+        vendor,
+        projectId,
+      });
       added += 1;
     }
-    const movements = Array.isArray(item.inventoryMovements) ? [...item.inventoryMovements] : [];
-    if (isTransactionFormat) {
-      const fingerprint = inventoryMovementFingerprint(rowIndex, [date, name, unit, category, transactionType, qty, unitCost, totalValue, vendor, projectId]);
-      if (movements.some((m) => m.importFingerprint === fingerprint)) { duplicateMovements += 1; return; }
-      const signedQty = transactionType === "Purchase" ? qty : -qty;
-      movements.push({ id: uid(), date, type: transactionType, quantity: String(qty), signedQuantity: String(signedQty), unit, unitCost: String(unitCost), totalValue: String(totalValue), vendor, projectId, source: "Excel Import", importFingerprint: fingerprint });
-      // Preserve the actual transaction math, including negative stock when an
-      // Issue is imported before its corresponding Purchase record.
-      item.quantity = String(Number(item.quantity || 0) + signedQty);
-      item.unitCost = String(unitCost || item.unitCost || 0);
-      item.inventoryMovements = movements;
-    } else {
-      // Legacy 7-column inventory template: treat Quantity as a stock balance.
-      item.quantity = String(qty);
-      item.reorderLevel = reorderLevel;
-      item.unitCost = String(unitCost);
-      if (category) item.category = category;
-      item.inventoryMovements = movements;
-    }
-    if (existingIdx >= 0) nextItems[existingIdx] = item;
-    else nextItems.push(item);
   });
-  return { nextItems, added, updated, skipped, duplicateMovements, totalRows: rows.length };
-}
 
+  return { nextItems, added, updated, skipped, totalRows: rows.length };
+}
 
 // Assigns each category a consistent color (same category always gets the
 // same one), purely so the product catalogue table has some visual variety
@@ -1442,9 +1455,9 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
     setImporting(true);
     setImportResult(null);
     try {
-      const { nextItems, added, updated, skipped, duplicateMovements, totalRows } = await parseInventoryExcelFile(file, items);
+      const { nextItems, added, updated, skipped, totalRows } = await parseInventoryExcelFile(file, items);
       setItems(nextItems);
-      setImportResult({ added, updated, skipped, duplicateMovements, totalRows });
+      setImportResult({ added, updated, skipped, totalRows });
     } catch (err) {
       setImportResult({ error: "Couldn't read that file. Use the Download Template button for the expected format, or make sure it's a valid .xlsx/.xls/.csv file." });
     }
@@ -1636,9 +1649,8 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
             <div className="flex items-start gap-2">
               <CheckCircle2 size={16} className="mt-0.5 shrink-0" />
               <span>
-                Import complete — {importResult.added} material{importResult.added === 1 ? "" : "s"} added, {importResult.updated} updated (matched by Material name)
-                {importResult.skipped > 0 && `, ${importResult.skipped} row${importResult.skipped === 1 ? "" : "s"} skipped (invalid or incomplete)`}
-                {importResult.duplicateMovements > 0 && `, ${importResult.duplicateMovements} duplicate movement${importResult.duplicateMovements === 1 ? "" : "s"} ignored`}
+                Import complete — {importResult.added} item{importResult.added === 1 ? "" : "s"} added, {importResult.updated} stock movement{importResult.updated === 1 ? "" : "s"} applied to existing items (matched by Material + Stockgroup)
+                {importResult.skipped > 0 && `, ${importResult.skipped} row${importResult.skipped === 1 ? "" : "s"} skipped (no material name)`}
                 {" "}out of {importResult.totalRows} row{importResult.totalRows === 1 ? "" : "s"} in the file.
               </span>
             </div>
@@ -1830,6 +1842,21 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
             </Field>
             <Field label="Unit cost (₹)">
               <input type="number" className={inputCls} value={form.unitCost} onChange={(e) => setForm({ ...form, unitCost: e.target.value })} />
+            </Field>
+            <Field label="Date">
+              <input type="date" className={inputCls} value={form.lastTxnDate} onChange={(e) => setForm({ ...form, lastTxnDate: e.target.value })} />
+            </Field>
+            <Field label="Purchase / Issue">
+              <select className={inputCls} value={form.lastTxnType || "Purchase"} onChange={(e) => setForm({ ...form, lastTxnType: e.target.value })}>
+                <option value="Purchase">Purchase</option>
+                <option value="Issue">Issue</option>
+              </select>
+            </Field>
+            <Field label="Vendor">
+              <input className={inputCls} value={form.vendor} onChange={(e) => setForm({ ...form, vendor: e.target.value })} />
+            </Field>
+            <Field label="Project ID">
+              <input className={inputCls} value={form.projectId} onChange={(e) => setForm({ ...form, projectId: e.target.value })} />
             </Field>
           </div>
           {activeId && <AttachmentsField recordId={activeId} label="Purchase bills" />}
