@@ -1824,7 +1824,7 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
           <div ref={topSpacerRef} style={{ height: 1 }} />
         </div>
         {/* Vertical scrollbar on the LEFT; header row stays frozen while rows scroll */}
-        <div ref={tableScrollRef} onScroll={onTableScroll} className="nova-inv-scroll" style={{ maxHeight: "65vh", overflow: "auto", direction: "rtl" }}>
+        <div ref={tableScrollRef} onScroll={onTableScroll} className="nova-inv-scroll" style={{ maxHeight: 1580, minHeight: 520, overflow: "auto", direction: "rtl" }}>
         <table ref={tableRef} dir="ltr" className="w-full text-sm min-w-[1320px]">
           <thead className="bg-red-50 text-red-700 text-xs font-semibold uppercase tracking-wide sticky top-0 z-10">
             <tr>
