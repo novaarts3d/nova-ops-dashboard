@@ -1727,25 +1727,28 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
         </select>
       </div>
 
-      <div className="bg-white border border-neutral-200 rounded-2xl overflow-hidden">
-        <table className="w-full text-sm">
+      <div className="bg-white border border-neutral-200 rounded-2xl overflow-x-auto">
+        <table className="w-full text-sm min-w-[1320px]">
           <thead className="bg-red-50 text-red-700 text-xs font-semibold uppercase tracking-wide">
             <tr>
+              <SortHeader label="Date" sortField="lastTxnDate" />
               <SortHeader label="Material" sortField="name" />
+              <SortHeader label="Unit" sortField="unit" />
               <SortHeader label="Stockgroup" sortField="category" />
+              <SortHeader label="Purchase/Issue" sortField="lastTxnType" />
+              <SortHeader label="Qty" sortField="quantity" align="right" />
+              <SortHeader label="Unit Cost" sortField="unitCost" align="right" />
+              <SortHeader label="Total Value" sortField="totalValue" align="right" />
               <SortHeader label="Vendor" sortField="vendor" />
               <SortHeader label="Project ID" sortField="projectId" />
-              <SortHeader label="Unit Cost" sortField="unitCost" align="right" />
-              <SortHeader label="Qty" sortField="quantity" align="right" />
               <SortHeader label="Status" sortField="status" />
-              <SortHeader label="Total Value" sortField="totalValue" align="right" />
               <th className="px-4 py-2.5 text-right">Actions</th>
             </tr>
           </thead>
           <tbody>
             {sortedItems.length === 0 && (
               <tr>
-                <td colSpan={9} className="px-4 py-10 text-center text-sm text-neutral-400">
+                <td colSpan={12} className="px-4 py-10 text-center text-sm text-neutral-400">
                   {q || categoryFilter !== "all" || stockFilter !== "all"
                     ? "No items match your filters."
                     : "No inventory items yet. Add your first material to start tracking stock."}
@@ -1758,31 +1761,40 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
               const alreadySentToOpex = item.sentToOpex || entries.some((e) => e.inventoryItemId === item.id);
               return (
                 <tr key={item.id} className="border-t border-neutral-100 hover:bg-neutral-50/60 transition">
+                  <td className="px-4 py-3 text-neutral-500 whitespace-nowrap">{item.lastTxnDate || "—"}</td>
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-3">
                       <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${cc.bg}`}>
                         <Package size={16} className={cc.text} />
                       </div>
                       <div>
-                        <div className="font-semibold text-neutral-800">{item.name}</div>
+                        <div className="font-semibold text-neutral-800 whitespace-nowrap">{item.name}</div>
                         {item.sku && <div className="text-xs text-neutral-400 font-mono">{item.sku}</div>}
                       </div>
                     </div>
                   </td>
+                  <td className="px-4 py-3 text-neutral-600 whitespace-nowrap">{item.unit || "—"}</td>
                   <td className="px-4 py-3 text-neutral-600 whitespace-nowrap">{item.category || "—"}</td>
-                  <td className="px-4 py-3 text-neutral-600 whitespace-nowrap">{item.vendor || "—"}</td>
-                  <td className="px-4 py-3 text-xs text-neutral-500 font-mono whitespace-nowrap">{item.projectId || "—"}</td>
-                  <td className="px-4 py-3 text-right text-neutral-700 whitespace-nowrap">{fmt(item.unitCost)}</td>
+                  <td className="px-4 py-3 whitespace-nowrap">
+                    {item.lastTxnType ? (
+                      <Pill tone={item.lastTxnType === "Issue" ? "red" : "green"}>{item.lastTxnType}</Pill>
+                    ) : (
+                      <span className="text-neutral-300">—</span>
+                    )}
+                  </td>
                   <td className="px-4 py-3 text-right whitespace-nowrap">
                     <span className={status.filterValue !== "in" ? "text-red-600 font-semibold" : "text-neutral-800 font-semibold"}>
-                      {item.quantity} {item.unit}
+                      {item.quantity}
                     </span>
                   </td>
-                  <td className="px-4 py-3">
-                    <Pill tone={status.tone}>{status.label}</Pill>
-                  </td>
+                  <td className="px-4 py-3 text-right text-neutral-700 whitespace-nowrap">{fmt(item.unitCost)}</td>
                   <td className="px-4 py-3 text-right font-semibold text-neutral-800 whitespace-nowrap">
                     {fmt(Number(item.quantity || 0) * Number(item.unitCost || 0))}
+                  </td>
+                  <td className="px-4 py-3 text-neutral-600 whitespace-nowrap">{item.vendor || "—"}</td>
+                  <td className="px-4 py-3 text-xs text-neutral-500 font-mono whitespace-nowrap">{item.projectId || "—"}</td>
+                  <td className="px-4 py-3 whitespace-nowrap">
+                    <Pill tone={status.tone}>{status.label}</Pill>
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center justify-end gap-3 whitespace-nowrap">
