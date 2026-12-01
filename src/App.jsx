@@ -2,7 +2,7 @@ import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from "re
 import * as XLSX from "xlsx";
 import {
   LayoutDashboard, Package, Users, CalendarCheck, Wallet, Briefcase,
-  CreditCard, Plus, Trash2, AlertTriangle, X, Loader2, Pencil, Truck, Printer, Receipt, ShieldCheck, Boxes, Search, Building2, Workflow, ArrowRight, ArrowLeft, FileSpreadsheet, ArrowUpDown, Lock, LogOut, ClipboardList, Upload, CheckCircle2, Download, MessageCircle
+  CreditCard, Plus, Trash2, AlertTriangle, X, Loader2, Pencil, Truck, Printer, Receipt, ShieldCheck, Boxes, Search, Building2, Workflow, ArrowRight, ArrowLeft, FileSpreadsheet, ArrowUpDown, Lock, LogOut, ClipboardList, FileText, Upload, CheckCircle2, Download, MessageCircle
 } from "lucide-react";
 import { supabase } from "./supabaseClient.js";
 import { useAuth } from "./auth/AuthContext.jsx";
@@ -26,6 +26,8 @@ const KEYS = {
   materialRequests: "nova-material-requests",
   purchaseOrders: "nova-purchase-orders",
   whatsappRecipients: "nova-whatsapp-recipients",
+  quotations: "nova-quotations",
+  quotationMachines: "nova-quotation-machines",
 };
 
 // Persistence: Supabase Postgres (table `app_storage`, one row per key) — real
@@ -376,7 +378,7 @@ function Pill({ children, tone }) {
 // storage key (nova-doc-<recordId>) so attachments never bloat the parent list.
 const MAX_ATTACHMENT_BYTES = 1.5 * 1024 * 1024;
 
-function AttachmentsField({ recordId, label = "Attachments" }) {
+function AttachmentsField({ recordId, label = "Attachments", accept = "image/*,application/pdf", emptyText = "No files attached yet — bills, POs, or invoices you attach here stay linked to this record.", sizeHint = "try a smaller photo or a compressed PDF" }) {
   const [files, setFiles] = useState([]);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
@@ -403,7 +405,7 @@ function AttachmentsField({ recordId, label = "Attachments" }) {
     const picked = Array.from(e.target.files || []);
     for (const file of picked) {
       if (file.size > MAX_ATTACHMENT_BYTES) {
-        setError(`"${file.name}" is over 1.5 MB — try a smaller photo or a compressed PDF.`);
+        setError(`"${file.name}" is over 1.5 MB — ${sizeHint}.`);
         continue;
       }
       try {
@@ -424,14 +426,14 @@ function AttachmentsField({ recordId, label = "Attachments" }) {
         <div className="text-sm font-semibold text-neutral-700">{label}</div>
         <label className="text-xs font-semibold text-red-600 hover:text-red-700 cursor-pointer inline-flex items-center gap-1">
           <Plus size={13} /> Attach file
-          <input type="file" accept="image/*,application/pdf" multiple className="hidden" onChange={handleUpload} />
+          <input type="file" accept={accept} multiple className="hidden" onChange={handleUpload} />
         </label>
       </div>
       {error && <p className="text-xs text-red-600 mb-2">{error}</p>}
       {!loaded ? (
         <p className="text-xs text-neutral-400">Loading attachments…</p>
       ) : files.length === 0 ? (
-        <p className="text-xs text-neutral-400">No files attached yet — bills, POs, or invoices you attach here stay linked to this record.</p>
+        <p className="text-xs text-neutral-400">{emptyText}</p>
       ) : (
         <div className="space-y-1">
           {files.map((f) => (
@@ -669,6 +671,7 @@ const ALL_TABS = [
   { id: "employees", label: "Employees & Salary", icon: Users },
   { id: "capex", label: "CapEx", icon: Wallet },
   { id: "opex", label: "OpEx", icon: Wallet },
+  { id: "quotation", label: "Quotation", icon: FileText },
   { id: "orders", label: "Orders / Projects", icon: Briefcase },
   { id: "trackSheet", label: "Project Track Sheet", icon: FileSpreadsheet },
   { id: "workflow", label: "Production Workflow", icon: Workflow },
@@ -680,6 +683,487 @@ const ALL_TABS = [
   { id: "partyReg", label: "Client / Vendor Registration", icon: Building2 },
   { id: "legal", label: "Legal Documents", icon: ShieldCheck },
 ];
+
+// ---------- QUOTATION ----------
+// Machine-hour-rate master list (the dropdown in the MHR section). Seeded with
+// three common machines; rates start blank so nothing is quoted with a made-up
+// number — fill them in once via "Manage machines" and they're remembered.
+const DEFAULT_QUOTATION_MACHINES = [
+  { id: "m-cnc", name: "CNC Machine", rate: "" },
+  { id: "m-5axis", name: "5 Axis Machine", rate: "" },
+  { id: "m-3axis", name: "3 Axis Machine", rate: "" },
+];
+const DESIGN_FILE_ACCEPT = ".pdf,.dwg,.dxf,.step,.stp,.iges,.igs,.stl,.3dm,.sldprt,.sldasm,.f3d,.obj,image/*";
+
+const blankQuotation = () => ({
+  projectId: "",
+  date: todayISO(),
+  mockupNotes: "",
+  ownership: "",
+  designCost: "",
+  materials: [], // { id, itemId, name, unit, qty, unitCost }
+  mhr: [],       // { id, machineId, name, hours, rate }
+});
+
+function quotationTotals(q) {
+  const design = Number(q.designCost || 0);
+  const material = (q.materials || []).reduce((s, m) => s + Number(m.qty || 0) * Number(m.unitCost || 0), 0);
+  const mhr = (q.mhr || []).reduce((s, m) => s + Number(m.hours || 0) * Number(m.rate || 0), 0);
+  return { design, material, mhr, total: design + material + mhr };
+}
+
+function QuotationSection({ number, title, subtitle, children }) {
+  return (
+    <div className="border border-neutral-200 rounded-xl p-4 bg-white">
+      <div className="flex items-center gap-2 mb-3">
+        <span className="w-6 h-6 rounded-full bg-red-600 text-white text-xs font-bold flex items-center justify-center shrink-0">{number}</span>
+        <div>
+          <h4 className="font-bold text-neutral-900 text-sm">{title}</h4>
+          {subtitle && <p className="text-[11px] text-neutral-400">{subtitle}</p>}
+        </div>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function QuotationTab({ quotations, setQuotations, inventory, machines, setMachines }) {
+  const [open, setOpen] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [activeId, setActiveId] = useState(null);
+  const [form, setForm] = useState(blankQuotation());
+  const [showMachines, setShowMachines] = useState(false);
+  const [newMachine, setNewMachine] = useState({ name: "", rate: "" });
+  const [matPick, setMatPick] = useState({ itemId: "", qty: "" });
+  const [mhrPick, setMhrPick] = useState({ machineId: "", hours: "", rate: "" });
+
+  const openAdd = () => {
+    setForm(blankQuotation());
+    setEditingId(null);
+    setActiveId(uid());
+    setMatPick({ itemId: "", qty: "" });
+    setMhrPick({ machineId: "", hours: "", rate: "" });
+    setShowMachines(false);
+    setOpen(true);
+  };
+  const openEdit = (row) => {
+    setForm({ ...blankQuotation(), ...row });
+    setEditingId(row.id);
+    setActiveId(row.id);
+    setMatPick({ itemId: "", qty: "" });
+    setMhrPick({ machineId: "", hours: "", rate: "" });
+    setShowMachines(false);
+    setOpen(true);
+  };
+
+  const idWarning = useMemo(() => {
+    const v = form.projectId.trim().toLowerCase();
+    if (!v) return "";
+    return quotations.some((q) => q.id !== editingId && (q.projectId || "").trim().toLowerCase() === v)
+      ? "This Internal Project ID is already used by another quotation."
+      : "";
+  }, [form.projectId, quotations, editingId]);
+
+  const totals = quotationTotals(form);
+  const pickedItem = inventory.find((i) => i.id === matPick.itemId);
+
+  const addMaterial = () => {
+    if (!pickedItem || !Number(matPick.qty)) return;
+    setForm({
+      ...form,
+      materials: [
+        ...form.materials,
+        { id: uid(), itemId: pickedItem.id, name: pickedItem.name, unit: pickedItem.unit || "", qty: matPick.qty, unitCost: String(pickedItem.unitCost || 0) },
+      ],
+    });
+    setMatPick({ itemId: "", qty: "" });
+  };
+  const addMhr = () => {
+    const m = machines.find((x) => x.id === mhrPick.machineId);
+    if (!m || !Number(mhrPick.hours)) return;
+    setForm({
+      ...form,
+      mhr: [...form.mhr, { id: uid(), machineId: m.id, name: m.name, hours: mhrPick.hours, rate: mhrPick.rate || m.rate || "0" }],
+    });
+    setMhrPick({ machineId: "", hours: "", rate: "" });
+  };
+
+  const addMachineType = () => {
+    const name = newMachine.name.trim();
+    if (!name || machines.some((m) => m.name.toLowerCase() === name.toLowerCase())) return;
+    setMachines([...machines, { id: uid(), name, rate: newMachine.rate }]);
+    setNewMachine({ name: "", rate: "" });
+  };
+
+  const save = () => {
+    if (!form.projectId.trim() || idWarning) return;
+    const clean = { ...form, projectId: form.projectId.trim() };
+    if (editingId) {
+      setQuotations(quotations.map((q) => (q.id === editingId ? { ...q, ...clean, id: editingId } : q)));
+    } else {
+      setQuotations([...quotations, { id: activeId, ...clean }]);
+    }
+    setForm(blankQuotation());
+    setEditingId(null);
+    setOpen(false);
+  };
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <h2 className="font-bold text-lg text-neutral-900">Quotation</h2>
+        <p className="text-xs text-neutral-400 mt-0.5">Prepare a project quotation — pre-order requirement, design files and costing (design, material from Inventory, machine hours).</p>
+      </div>
+      <div className="flex justify-end">
+        <AddButton onClick={openAdd} text="New Quotation" />
+      </div>
+      <Table
+        emptyMsg="No quotations yet. Click “New Quotation” to start one."
+        columns={[
+          { key: "projectId", label: "Internal Project ID", render: (r) => <span className="font-semibold">{r.projectId}</span> },
+          { key: "date", label: "Date", render: (r) => formatDateDMY(r.date) },
+          { key: "design", label: "Design Cost", render: (r) => fmt(quotationTotals(r).design) },
+          { key: "material", label: "Material Cost", render: (r) => fmt(quotationTotals(r).material) },
+          { key: "mhr", label: "MHR Cost", render: (r) => fmt(quotationTotals(r).mhr) },
+          { key: "total", label: "Total", render: (r) => <span className="font-bold">{fmt(quotationTotals(r).total)}</span> },
+        ]}
+        rows={[...quotations].reverse()}
+        onDelete={(id) => setQuotations(quotations.filter((q) => q.id !== id))}
+        onEdit={openEdit}
+      />
+
+      {open && (
+        <Modal title={editingId ? "Edit Quotation" : "New Quotation"} onClose={() => setOpen(false)} wide>
+          <div className="space-y-4">
+            {/* 1 — Internal Project ID */}
+            <QuotationSection number="1" title="Internal Project ID">
+              <div className="grid grid-cols-3 gap-3">
+                <div className="col-span-2">
+                  <Field label="Internal Project ID">
+                    <input
+                      className={inputCls}
+                      value={form.projectId}
+                      onChange={(e) => setForm({ ...form, projectId: e.target.value })}
+                      autoFocus
+                    />
+                    {idWarning && <span className="text-xs text-red-600">{idWarning}</span>}
+                  </Field>
+                </div>
+                <Field label="Date">
+                  <input type="date" className={inputCls} value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
+                </Field>
+              </div>
+            </QuotationSection>
+
+            {/* 2 — Pre-order Requirement */}
+            <QuotationSection number="2" title="Pre-order Requirement" subtitle="Mockup, Ownership and Design — attach files with the + button (CAD files or PDF).">
+              <div className="space-y-4">
+                <div>
+                  <h5 className="text-sm font-semibold text-neutral-700 mb-1">Mockup</h5>
+                  <Field label="Mockup requirements — product dimensions and all details">
+                    <textarea
+                      className={`${inputCls} min-h-[180px] resize-y`}
+                      value={form.mockupNotes}
+                      onChange={(e) => setForm({ ...form, mockupNotes: e.target.value })}
+                      placeholder="Product dimensions (L × W × H), material, finish, tolerances, quantity, special instructions…"
+                    />
+                  </Field>
+                  <div className="mt-2">
+                    <AttachmentsField
+                      recordId={`${activeId}-mockup`}
+                      label="Mockup files"
+                      accept={DESIGN_FILE_ACCEPT}
+                      emptyText="No mockup files attached yet."
+                      sizeHint="compress the file or share a smaller export"
+                    />
+                  </div>
+                </div>
+
+                <div className="border-t border-neutral-100 pt-3">
+                  <h5 className="text-sm font-semibold text-neutral-700 mb-1">Ownership</h5>
+                  <Field label="Design / IP ownership">
+                    <input
+                      className={inputCls}
+                      list="quotation-ownership-options"
+                      value={form.ownership}
+                      onChange={(e) => setForm({ ...form, ownership: e.target.value })}
+                      placeholder="e.g. Client-owned, NOVA-owned, Joint"
+                    />
+                    <datalist id="quotation-ownership-options">
+                      <option value="Client-owned design" />
+                      <option value="NOVA-owned design" />
+                      <option value="Joint ownership" />
+                    </datalist>
+                  </Field>
+                  <div className="mt-2">
+                    <AttachmentsField
+                      recordId={`${activeId}-ownership`}
+                      label="Ownership documents"
+                      accept={DESIGN_FILE_ACCEPT}
+                      emptyText="No ownership documents attached yet."
+                      sizeHint="compress the file or share a smaller export"
+                    />
+                  </div>
+                </div>
+
+                <div className="border-t border-neutral-100 pt-3">
+                  <h5 className="text-sm font-semibold text-neutral-700 mb-1">Design</h5>
+                  <AttachmentsField
+                    recordId={`${activeId}-design`}
+                    label="Design files (CAD or PDF)"
+                    accept={DESIGN_FILE_ACCEPT}
+                    emptyText="No design files attached yet — attach CAD files (DWG, DXF, STEP, IGES, STL…) or PDF."
+                    sizeHint="compress the file or share a smaller export"
+                  />
+                </div>
+              </div>
+            </QuotationSection>
+
+            {/* 3 — Costing */}
+            <QuotationSection number="3" title="Costing" subtitle="Design cost + material cost (from Inventory) + machine hour running cost.">
+              <div className="space-y-5">
+                {/* Design cost */}
+                <div>
+                  <Field label="Design Cost (₹) — 3D design done by the company">
+                    <input
+                      type="number"
+                      min="0"
+                      className={inputCls}
+                      value={form.designCost}
+                      onChange={(e) => setForm({ ...form, designCost: e.target.value })}
+                    />
+                  </Field>
+                </div>
+
+                {/* Material cost */}
+                <div className="border-t border-neutral-100 pt-3">
+                  <h5 className="text-sm font-semibold text-neutral-700 mb-2">Material Cost — from Inventory</h5>
+                  {form.materials.length > 0 && (
+                    <div className="border border-neutral-200 rounded-lg overflow-hidden mb-2">
+                      <table className="w-full text-sm">
+                        <thead className="bg-neutral-50 text-xs text-neutral-500 uppercase">
+                          <tr>
+                            <th className="px-3 py-2 text-left">Material</th>
+                            <th className="px-3 py-2 text-right">Qty</th>
+                            <th className="px-3 py-2 text-right">Unit Cost</th>
+                            <th className="px-3 py-2 text-right">Cost</th>
+                            <th className="w-8"></th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {form.materials.map((m) => (
+                            <tr key={m.id} className="border-t border-neutral-100">
+                              <td className="px-3 py-2">{m.name}</td>
+                              <td className="px-3 py-2 text-right whitespace-nowrap">{m.qty} {m.unit}</td>
+                              <td className="px-3 py-2 text-right">{fmt(m.unitCost)}</td>
+                              <td className="px-3 py-2 text-right font-semibold">{fmt(Number(m.qty || 0) * Number(m.unitCost || 0))}</td>
+                              <td className="px-2 text-right">
+                                <button
+                                  onClick={() => setForm({ ...form, materials: form.materials.filter((x) => x.id !== m.id) })}
+                                  className="text-neutral-300 hover:text-red-600"
+                                  title="Remove"
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                  <div className="flex gap-2 items-center bg-neutral-50 border border-neutral-200 rounded-lg p-2">
+                    <select
+                      className={`${inputCls} flex-1 min-w-0`}
+                      value={matPick.itemId}
+                      onChange={(e) => setMatPick({ ...matPick, itemId: e.target.value })}
+                    >
+                      <option value="">— select material from Inventory —</option>
+                      {[...inventory]
+                        .sort((a, b) => (a.name || "").localeCompare(b.name || ""))
+                        .map((i) => (
+                          <option key={i.id} value={i.id}>
+                            {i.name}{i.category ? ` (${i.category})` : ""} — {fmt(i.unitCost)}/{i.unit || "unit"}
+                          </option>
+                        ))}
+                    </select>
+                    <input
+                      type="number"
+                      min="0"
+                      className={`${inputCls} w-28`}
+                      placeholder={pickedItem ? `Qty (${pickedItem.unit || "unit"})` : "Qty"}
+                      value={matPick.qty}
+                      onChange={(e) => setMatPick({ ...matPick, qty: e.target.value })}
+                    />
+                    <span className="text-xs text-neutral-500 w-24 text-right shrink-0">
+                      {pickedItem && Number(matPick.qty) ? fmt(Number(matPick.qty) * Number(pickedItem.unitCost || 0)) : "—"}
+                    </span>
+                    <button
+                      onClick={addMaterial}
+                      disabled={!pickedItem || !Number(matPick.qty)}
+                      className="text-red-600 hover:text-red-700 disabled:opacity-30 px-2"
+                      title="Add material"
+                    >
+                      <Plus size={18} />
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-neutral-400 mt-1">Unit cost is taken from Inventory when you add the row and kept with this quotation. Nothing is deducted from stock.</p>
+                  <div className="text-right text-sm mt-1">Material total: <span className="font-bold">{fmt(totals.material)}</span></div>
+                </div>
+
+                {/* MHR */}
+                <div className="border-t border-neutral-100 pt-3">
+                  <div className="flex justify-between items-center mb-2">
+                    <h5 className="text-sm font-semibold text-neutral-700">Machine Hour Running cost (MHR)</h5>
+                    <button onClick={() => setShowMachines(!showMachines)} className="text-xs font-semibold text-red-600 hover:text-red-700">
+                      {showMachines ? "Hide machine list" : "Manage machines"}
+                    </button>
+                  </div>
+
+                  {showMachines && (
+                    <div className="border border-neutral-200 rounded-lg p-3 mb-3 bg-neutral-50 space-y-2">
+                      <p className="text-xs text-neutral-500">Your machine list — appears in the dropdown below. Set the hourly rate (₹/hr) once; it pre-fills each time.</p>
+                      {machines.map((m) => (
+                        <div key={m.id} className="flex gap-2 items-center">
+                          <span className="flex-1 text-sm">{m.name}</span>
+                          <input
+                            type="number"
+                            min="0"
+                            className={`${inputCls} w-32`}
+                            placeholder="₹ / hour"
+                            value={m.rate}
+                            onChange={(e) => setMachines(machines.map((x) => (x.id === m.id ? { ...x, rate: e.target.value } : x)))}
+                          />
+                          <button
+                            onClick={() => { if (window.confirm(`Remove "${m.name}" from the machine list?`)) setMachines(machines.filter((x) => x.id !== m.id)); }}
+                            className="text-neutral-300 hover:text-red-600"
+                            title="Remove machine"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      ))}
+                      <div className="flex gap-2 items-center border-t border-neutral-200 pt-2">
+                        <input
+                          className={`${inputCls} flex-1`}
+                          placeholder="New machine name (e.g. Laser Cutter)"
+                          value={newMachine.name}
+                          onChange={(e) => setNewMachine({ ...newMachine, name: e.target.value })}
+                        />
+                        <input
+                          type="number"
+                          min="0"
+                          className={`${inputCls} w-32`}
+                          placeholder="₹ / hour"
+                          value={newMachine.rate}
+                          onChange={(e) => setNewMachine({ ...newMachine, rate: e.target.value })}
+                        />
+                        <button onClick={addMachineType} disabled={!newMachine.name.trim()} className="text-red-600 hover:text-red-700 disabled:opacity-30 px-2" title="Add machine">
+                          <Plus size={18} />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {form.mhr.length > 0 && (
+                    <div className="border border-neutral-200 rounded-lg overflow-hidden mb-2">
+                      <table className="w-full text-sm">
+                        <thead className="bg-neutral-50 text-xs text-neutral-500 uppercase">
+                          <tr>
+                            <th className="px-3 py-2 text-left">Machine</th>
+                            <th className="px-3 py-2 text-right">Hours</th>
+                            <th className="px-3 py-2 text-right">Rate / hr</th>
+                            <th className="px-3 py-2 text-right">Cost</th>
+                            <th className="w-8"></th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {form.mhr.map((m) => (
+                            <tr key={m.id} className="border-t border-neutral-100">
+                              <td className="px-3 py-2">{m.name}</td>
+                              <td className="px-3 py-2 text-right">{m.hours}</td>
+                              <td className="px-3 py-2 text-right">{fmt(m.rate)}</td>
+                              <td className="px-3 py-2 text-right font-semibold">{fmt(Number(m.hours || 0) * Number(m.rate || 0))}</td>
+                              <td className="px-2 text-right">
+                                <button
+                                  onClick={() => setForm({ ...form, mhr: form.mhr.filter((x) => x.id !== m.id) })}
+                                  className="text-neutral-300 hover:text-red-600"
+                                  title="Remove"
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                  <div className="flex gap-2 items-center bg-neutral-50 border border-neutral-200 rounded-lg p-2">
+                    <select
+                      className={`${inputCls} flex-1 min-w-0`}
+                      value={mhrPick.machineId}
+                      onChange={(e) => {
+                        const m = machines.find((x) => x.id === e.target.value);
+                        setMhrPick({ ...mhrPick, machineId: e.target.value, rate: m ? String(m.rate || "") : "" });
+                      }}
+                    >
+                      <option value="">— select machine —</option>
+                      {machines.map((m) => (
+                        <option key={m.id} value={m.id}>{m.name}</option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      min="0"
+                      className={`${inputCls} w-24`}
+                      placeholder="Hours"
+                      value={mhrPick.hours}
+                      onChange={(e) => setMhrPick({ ...mhrPick, hours: e.target.value })}
+                    />
+                    <input
+                      type="number"
+                      min="0"
+                      className={`${inputCls} w-28`}
+                      placeholder="₹ / hour"
+                      value={mhrPick.rate}
+                      onChange={(e) => setMhrPick({ ...mhrPick, rate: e.target.value })}
+                    />
+                    <span className="text-xs text-neutral-500 w-20 text-right shrink-0">
+                      {Number(mhrPick.hours) && Number(mhrPick.rate) ? fmt(Number(mhrPick.hours) * Number(mhrPick.rate)) : "—"}
+                    </span>
+                    <button
+                      onClick={addMhr}
+                      disabled={!mhrPick.machineId || !Number(mhrPick.hours)}
+                      className="text-red-600 hover:text-red-700 disabled:opacity-30 px-2"
+                      title="Add machine hours"
+                    >
+                      <Plus size={18} />
+                    </button>
+                  </div>
+                  <div className="text-right text-sm mt-1">MHR total: <span className="font-bold">{fmt(totals.mhr)}</span></div>
+                </div>
+
+                {/* Summary */}
+                <div className="border-t border-neutral-200 pt-3 grid grid-cols-4 gap-2 text-center">
+                  <div className="bg-neutral-50 rounded-lg p-2"><div className="text-[11px] uppercase text-neutral-500">Design</div><div className="font-bold">{fmt(totals.design)}</div></div>
+                  <div className="bg-neutral-50 rounded-lg p-2"><div className="text-[11px] uppercase text-neutral-500">Material</div><div className="font-bold">{fmt(totals.material)}</div></div>
+                  <div className="bg-neutral-50 rounded-lg p-2"><div className="text-[11px] uppercase text-neutral-500">MHR</div><div className="font-bold">{fmt(totals.mhr)}</div></div>
+                  <div className="bg-red-50 border border-red-200 rounded-lg p-2"><div className="text-[11px] uppercase text-red-600">Total Cost</div><div className="font-bold text-red-700">{fmt(totals.total)}</div></div>
+                </div>
+              </div>
+            </QuotationSection>
+
+            <div className="flex justify-end gap-2">
+              <button onClick={() => setOpen(false)} className="px-4 py-2 text-sm font-semibold text-neutral-600 hover:text-neutral-900">Cancel</button>
+              <AddButton onClick={save} text={editingId ? "Save changes" : "Save Quotation"} disabled={!form.projectId.trim() || !!idWarning} />
+            </div>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}
 
 // ---------- main app ----------
 export default function NovaOps() {
@@ -705,6 +1189,8 @@ export default function NovaOps() {
   const [legalDocCategories, setLegalDocCategories] = useState([]);
   const [materialRequests, setMaterialRequests] = useState([]);
   const [purchaseOrders, setPurchaseOrders] = useState([]);
+  const [quotations, setQuotations] = useState([]);
+  const [quotationMachines, setQuotationMachines] = useState(DEFAULT_QUOTATION_MACHINES);
   const [whatsappRecipients, setWhatsappRecipients] = useState([]);
   const [company, setCompany] = useState({ name: "NOVA", address: "", gstin: "" });
   const [printContent, setPrintContent] = useState(null);
@@ -751,7 +1237,7 @@ export default function NovaOps() {
 
   useEffect(() => {
     (async () => {
-      const [inv, att, emp, fin, ord, pay, dd, co, pr, ld, as, pReg, pw, ldc, mr, po, wr] = await Promise.all([
+      const [inv, att, emp, fin, ord, pay, dd, co, pr, ld, as, pReg, pw, ldc, mr, po, wr, qt, qm] = await Promise.all([
         loadList(KEYS.inventory),
         loadList(KEYS.attendance),
         loadList(KEYS.employees),
@@ -769,6 +1255,8 @@ export default function NovaOps() {
         loadList(KEYS.materialRequests),
         loadList(KEYS.purchaseOrders),
         loadList(KEYS.whatsappRecipients),
+        loadList(KEYS.quotations),
+        loadList(KEYS.quotationMachines),
       ]);
       setInventory(inv);
       setAttendance(att);
@@ -787,6 +1275,8 @@ export default function NovaOps() {
       setMaterialRequests(mr);
       setPurchaseOrders(po);
       setWhatsappRecipients(wr);
+      setQuotations(qt);
+      if (qm.length) setQuotationMachines(qm);
       setLoading(false);
     })();
   }, []);
@@ -840,6 +1330,12 @@ export default function NovaOps() {
   useEffect(() => {
     if (!loading) saveList(KEYS.whatsappRecipients, whatsappRecipients);
   }, [whatsappRecipients, loading]);
+  useEffect(() => {
+    if (!loading) saveList(KEYS.quotations, quotations);
+  }, [quotations, loading]);
+  useEffect(() => {
+    if (!loading) saveList(KEYS.quotationMachines, quotationMachines);
+  }, [quotationMachines, loading]);
   useEffect(() => {
     if (!loading) saveObj(KEYS.company, company);
   }, [company, loading]);
@@ -1027,6 +1523,15 @@ export default function NovaOps() {
             company={company}
             setPrintContent={setPrintContent}
             setPrintTitle={setPrintTitle}
+          />
+        )}
+        {tab === "quotation" && (
+          <QuotationTab
+            quotations={quotations}
+            setQuotations={setQuotations}
+            inventory={inventory}
+            machines={quotationMachines}
+            setMachines={setQuotationMachines}
           />
         )}
         {tab === "orders" && (
@@ -1824,7 +2329,7 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
           <div ref={topSpacerRef} style={{ height: 1 }} />
         </div>
         {/* Vertical scrollbar on the LEFT; header row stays frozen while rows scroll */}
-        <div ref={tableScrollRef} onScroll={onTableScroll} className="nova-inv-scroll" style={{ maxHeight: 1580, minHeight: 520, overflow: "auto", direction: "rtl" }}>
+        <div ref={tableScrollRef} onScroll={onTableScroll} className="nova-inv-scroll" style={{ maxHeight: 960, minHeight: 520, overflow: "auto", direction: "rtl" }}>
         <table ref={tableRef} dir="ltr" className="w-full text-sm min-w-[1320px]">
           <thead className="bg-red-50 text-red-700 text-xs font-semibold uppercase tracking-wide sticky top-0 z-10">
             <tr>
