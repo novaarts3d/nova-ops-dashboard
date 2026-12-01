@@ -7347,6 +7347,92 @@ const blankPartyReg = () => ({
   authority2Email: "",
 });
 
+// ---- Client / Vendor Excel import ----
+// Today the sheet has ONE column — "Company Name" — and every other detail is
+// filled in later in the app. The importer is alias-driven for every registration
+// field though, so when the sheet grows (GSTIN, address, bank details, contacts…)
+// those columns are picked up automatically with no code change. A column the app
+// doesn't recognise is simply never read.
+const PARTY_IMPORT_ALIASES = {
+  name: ["companyname", "company", "name", "vendorname", "clientname", "partyname", "party", "vendor", "client", "suppliername", "supplier"],
+  address: ["address", "registeredofficeaddress", "registeredaddress", "officeaddress"],
+  gstin: ["gstin", "gstinno", "gstno", "gstnumber", "gst"],
+  msmeStatus: ["msmestatus", "msme"],
+  beneficiaryName: ["beneficiaryname", "beneficiary"],
+  bankName: ["bankname", "bank"],
+  accountNumber: ["accountnumber", "accountno", "accno", "bankaccountnumber"],
+  ifsc: ["ifsc", "ifsccode"],
+  authority1Name: ["authority1name", "primarycontactname", "contactperson", "contactname"],
+  authority1Contact: ["authority1contact", "primarycontact", "contactnumber", "phone", "mobile"],
+  authority1Email: ["authority1email", "primaryemail", "email"],
+  authority2Name: ["authority2name", "secondarycontactname"],
+  authority2Contact: ["authority2contact", "secondarycontact"],
+  authority2Email: ["authority2email", "secondaryemail"],
+};
+const PARTY_TEMPLATE_COLUMNS = [{ label: "Company Name" }];
+const partyNameKey = (n) => String(n || "").trim().toLowerCase().replace(/\s+/g, " ");
+
+function downloadPartyTemplate() {
+  exportExcel([], PARTY_TEMPLATE_COLUMNS.map((c) => ({ label: c.label, value: () => "" })), "Nova-Client-Vendor-Import-Template", "Companies");
+}
+
+// Reads an uploaded workbook (.xlsx/.xls/.csv) and adds every company as a new
+// registration of `partyType` (the Client / Vendor view that's open). A name that
+// is already registered under that type — or repeated within the file — is skipped
+// rather than duplicated, so re-uploading the same file is safe.
+async function parsePartyExcelFile(file, partyType, existing) {
+  const buf = await file.arrayBuffer();
+  const wb = XLSX.read(buf, { type: "array" });
+  const sheet = wb.Sheets[wb.SheetNames[0]];
+  const rows = XLSX.utils.sheet_to_json(sheet, { defval: "" });
+
+  const seen = new Set(existing.filter((r) => r.partyType === partyType).map((r) => partyNameKey(r.name)));
+  const fresh = [];
+  let duplicates = 0, blank = 0;
+
+  rows.forEach((row) => {
+    const norm = {};
+    Object.entries(row).forEach(([k, v]) => { norm[normalizeHeader(k)] = v; });
+    const get = (field) => {
+      for (const alias of PARTY_IMPORT_ALIASES[field]) {
+        if (norm[alias] !== undefined && String(norm[alias]).trim() !== "") return String(norm[alias]).trim();
+      }
+      return "";
+    };
+    let name = get("name");
+    // A one-column sheet whose header isn't a recognised name (e.g. "Vendors")
+    // still works — the first column is taken as the company name.
+    if (!name && Object.keys(row).length) name = String(Object.values(row)[0] ?? "").trim();
+    if (!name) { blank += 1; return; }
+    const key = partyNameKey(name);
+    if (seen.has(key)) { duplicates += 1; return; }
+    seen.add(key);
+
+    const msmeRaw = get("msmeStatus").toLowerCase();
+    fresh.push({
+      id: uid(),
+      ...blankPartyReg(),
+      partyType,
+      name,
+      address: get("address"),
+      gstin: formatGSTINStrict(get("gstin")),
+      msmeStatus: msmeRaw ? (msmeRaw.includes("non") || msmeRaw === "no" ? "Non-MSME" : "MSME") : "Non-MSME",
+      beneficiaryName: get("beneficiaryName"),
+      bankName: get("bankName"),
+      accountNumber: formatAccountNumber(get("accountNumber")),
+      ifsc: get("ifsc"),
+      authority1Name: get("authority1Name"),
+      authority1Contact: get("authority1Contact"),
+      authority1Email: get("authority1Email"),
+      authority2Name: get("authority2Name"),
+      authority2Contact: get("authority2Contact"),
+      authority2Email: get("authority2Email"),
+    });
+  });
+
+  return { fresh, added: fresh.length, duplicates, blank, totalRows: rows.length };
+}
+
 function PartyRegistrationTab({ registrations, setRegistrations, company, setPrintContent, setPrintTitle }) {
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
@@ -7354,6 +7440,24 @@ function PartyRegistrationTab({ registrations, setRegistrations, company, setPri
   const [form, setForm] = useState(blankPartyReg());
   const [query, setQuery] = useState("");
   const [viewType, setViewType] = useState("Client");
+  const [importResult, setImportResult] = useState(null); // { added, duplicates, blank, totalRows, partyType } | { error }
+  const [importing, setImporting] = useState(false);
+
+  const handleImportFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // so re-selecting the same file triggers onChange again
+    if (!file) return;
+    setImporting(true);
+    setImportResult(null);
+    try {
+      const { fresh, added, duplicates, blank, totalRows } = await parsePartyExcelFile(file, viewType, registrations);
+      if (fresh.length) setRegistrations([...registrations, ...fresh]);
+      setImportResult({ added, duplicates, blank, totalRows, partyType: viewType });
+    } catch (err) {
+      setImportResult({ error: "Couldn't read that file. Use the Template button for the expected format, or make sure it's a valid .xlsx/.xls/.csv file." });
+    }
+    setImporting(false);
+  };
 
   const openAdd = () => { setForm({ ...blankPartyReg(), partyType: viewType }); setEditingId(null); setActiveId(uid()); setOpen(true); };
   const openEdit = (row) => { setForm({ ...blankPartyReg(), ...row }); setEditingId(row.id); setActiveId(row.id); setOpen(true); };
@@ -7415,7 +7519,18 @@ function PartyRegistrationTab({ registrations, setRegistrations, company, setPri
         </div>
       </div>
 
-      <div className="flex justify-end -mt-2">
+      <div className="flex justify-end items-center gap-2 flex-wrap -mt-2">
+        <button
+          onClick={downloadPartyTemplate}
+          className="inline-flex items-center gap-1.5 bg-white border border-neutral-300 hover:border-red-400 text-sm font-semibold px-4 py-2 rounded-lg transition"
+        >
+          <Download size={16} /> Template
+        </button>
+        <label className="inline-flex items-center gap-1.5 bg-white border border-neutral-300 hover:border-red-400 text-sm font-semibold px-4 py-2 rounded-lg transition cursor-pointer" title={`Companies in the file are added as ${viewType.toLowerCase()}s`}>
+          {importing ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}
+          {importing ? "Importing…" : `Import ${viewType.toLowerCase()}s from Excel`}
+          <input type="file" accept=".xlsx,.xls,.csv" className="hidden" disabled={importing} onChange={handleImportFile} />
+        </label>
         <button
           onClick={() => {
             setPrintTitle(`${viewType}-Registration-Register`);
@@ -7426,6 +7541,31 @@ function PartyRegistrationTab({ registrations, setRegistrations, company, setPri
           <Printer size={16} /> Download PDF
         </button>
       </div>
+
+      {importResult && (
+        importResult.error ? (
+          <div className="flex items-start justify-between gap-3 bg-red-50 border border-red-200 rounded-xl p-3 text-sm text-red-700">
+            <div className="flex items-start gap-2">
+              <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+              <span>{importResult.error}</span>
+            </div>
+            <button onClick={() => setImportResult(null)} className="text-red-300 hover:text-red-600 shrink-0"><X size={14} /></button>
+          </div>
+        ) : (
+          <div className="flex items-start justify-between gap-3 bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-sm text-emerald-700">
+            <div className="flex items-start gap-2">
+              <CheckCircle2 size={16} className="mt-0.5 shrink-0" />
+              <span>
+                Import complete — {importResult.added} {importResult.partyType.toLowerCase()}{importResult.added === 1 ? "" : "s"} added
+                {importResult.duplicates > 0 && `, ${importResult.duplicates} skipped (already registered or repeated in the file)`}
+                {importResult.blank > 0 && `, ${importResult.blank} empty row${importResult.blank === 1 ? "" : "s"} skipped`}
+                {" "}out of {importResult.totalRows} row{importResult.totalRows === 1 ? "" : "s"} in the file. Open any entry to fill in GSTIN, bank and contact details.
+              </span>
+            </div>
+            <button onClick={() => setImportResult(null)} className="text-emerald-300 hover:text-emerald-600 shrink-0"><X size={14} /></button>
+          </div>
+        )
+      )}
 
       <div className="grid grid-cols-2 gap-4">
         <Card label={`${viewType}s Registered`} value={viewRegistrations.length} sub={`Out of ${registrations.length} total — ${clientCount} Clients · ${vendorCount} Vendors`} />
