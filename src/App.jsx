@@ -703,13 +703,20 @@ const blankQuotation = () => ({
   designCost: "",
   materials: [], // { id, itemId, name, unit, qty, unitCost }
   mhr: [],       // { id, machineId, name, hours, rate }
+  labour: [],    // { id, srcId?, employeeId, employeeName, hours, shiftType, cost, date }
+  outsourcing: [{ id: uid(), text: "", cost: "" }],
+  partBilling: [{ id: uid(), part: "", amount: "" }],
+  terms: [{ id: uid(), text: "" }],
 });
 
 function quotationTotals(q) {
   const design = Number(q.designCost || 0);
   const material = (q.materials || []).reduce((s, m) => s + Number(m.qty || 0) * Number(m.unitCost || 0), 0);
   const mhr = (q.mhr || []).reduce((s, m) => s + Number(m.hours || 0) * Number(m.rate || 0), 0);
-  return { design, material, mhr, total: design + material + mhr };
+  const labour = (q.labour || []).reduce((s, l) => s + Number(l.cost || 0), 0);
+  const outsourcing = (q.outsourcing || []).reduce((s, o) => s + Number(o.cost || 0), 0);
+  const billing = (q.partBilling || []).reduce((s, p) => s + Number(p.amount || 0), 0);
+  return { design, material, mhr, labour, outsourcing, billing, total: design + material + mhr + labour + outsourcing };
 }
 
 function QuotationSection({ number, title, subtitle, children }) {
@@ -727,7 +734,7 @@ function QuotationSection({ number, title, subtitle, children }) {
   );
 }
 
-function QuotationTab({ quotations, setQuotations, inventory, machines, setMachines }) {
+function QuotationTab({ quotations, setQuotations, inventory, machines, setMachines, orders, employees, company, setPrintContent, setPrintTitle }) {
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [activeId, setActiveId] = useState(null);
@@ -736,6 +743,8 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
   const [newMachine, setNewMachine] = useState({ name: "", rate: "" });
   const [matPick, setMatPick] = useState({ itemId: "", qty: "" });
   const [mhrPick, setMhrPick] = useState({ machineId: "", hours: "", rate: "" });
+  const [labForm, setLabForm] = useState({ employeeId: "", hours: "", shiftType: "GS", cost: "", date: todayISO() });
+  const [importMsg, setImportMsg] = useState("");
 
   const openAdd = () => {
     setForm(blankQuotation());
@@ -743,15 +752,26 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
     setActiveId(uid());
     setMatPick({ itemId: "", qty: "" });
     setMhrPick({ machineId: "", hours: "", rate: "" });
+    setLabForm({ employeeId: "", hours: "", shiftType: "GS", cost: "", date: todayISO() });
+    setImportMsg("");
     setShowMachines(false);
     setOpen(true);
   };
   const openEdit = (row) => {
-    setForm({ ...blankQuotation(), ...row });
+    const b = blankQuotation();
+    setForm({
+      ...b,
+      ...row,
+      outsourcing: row.outsourcing?.length ? row.outsourcing : b.outsourcing,
+      partBilling: row.partBilling?.length ? row.partBilling : b.partBilling,
+      terms: row.terms?.length ? row.terms : b.terms,
+    });
     setEditingId(row.id);
     setActiveId(row.id);
     setMatPick({ itemId: "", qty: "" });
     setMhrPick({ machineId: "", hours: "", rate: "" });
+    setLabForm({ employeeId: "", hours: "", shiftType: "GS", cost: "", date: todayISO() });
+    setImportMsg("");
     setShowMachines(false);
     setOpen(true);
   };
@@ -765,6 +785,12 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
   }, [form.projectId, quotations, editingId]);
 
   const totals = quotationTotals(form);
+  const labSplit = (type) => {
+    const rows = form.labour.filter((l) => (l.shiftType || "GS") === type);
+    return { hours: rows.reduce((s, l) => s + Number(l.hours || 0), 0), cost: rows.reduce((s, l) => s + Number(l.cost || 0), 0) };
+  };
+  const labGs = labSplit("GS");
+  const labOt = labSplit("OT");
   const pickedItem = inventory.find((i) => i.id === matPick.itemId);
 
   const addMaterial = () => {
@@ -793,6 +819,54 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
     if (!name || machines.some((m) => m.name.toLowerCase() === name.toLowerCase())) return;
     setMachines([...machines, { id: uid(), name, rate: newMachine.rate }]);
     setNewMachine({ name: "", rate: "" });
+  };
+
+  // ----- Labour (same entries as Project Track Sheet → Worker hours) -----
+  const matchedOrder = orders.find((o) => form.projectId.trim() && (o.name || "").trim().toLowerCase() === form.projectId.trim().toLowerCase());
+  const addLabour = () => {
+    const emp = employees.find((e) => e.id === labForm.employeeId);
+    if (!emp || !labForm.cost) return;
+    setForm({
+      ...form,
+      labour: [...form.labour, { id: uid(), employeeId: emp.id, employeeName: emp.name, hours: labForm.hours, shiftType: labForm.shiftType, cost: labForm.cost, date: labForm.date }],
+    });
+    setLabForm({ employeeId: "", hours: "", shiftType: "GS", cost: "", date: todayISO() });
+  };
+  const importLabourFromTrackSheet = () => {
+    if (!matchedOrder) {
+      setImportMsg("No project with this Internal Project ID found in Orders / Projects.");
+      return;
+    }
+    const have = new Set(form.labour.map((l) => l.srcId).filter(Boolean));
+    const fresh = (matchedOrder.employeeEntries || []).filter((e) => !have.has(e.id));
+    if (!fresh.length) {
+      setImportMsg((matchedOrder.employeeEntries || []).length ? "Everything from the Project Track Sheet is already added." : "The Project Track Sheet has no worker hours for this project yet.");
+      return;
+    }
+    setForm({
+      ...form,
+      labour: [
+        ...form.labour,
+        ...fresh.map((e) => ({ id: uid(), srcId: e.id, employeeId: e.employeeId, employeeName: e.employeeName, hours: e.hours, shiftType: e.shiftType || "GS", cost: e.cost, date: e.date })),
+      ],
+    });
+    setImportMsg(`Added ${fresh.length} entr${fresh.length === 1 ? "y" : "ies"} from the Project Track Sheet.`);
+  };
+
+  // ----- Repeatable boxes (outsourcing / part billing / terms) -----
+  const updateRow = (key, id, patch) => setForm({ ...form, [key]: form[key].map((r) => (r.id === id ? { ...r, ...patch } : r)) });
+  const addRow = (key, blank) => setForm({ ...form, [key]: [...form[key], { id: uid(), ...blank }] });
+  const removeRow = (key, id) => setForm({ ...form, [key]: form[key].length > 1 ? form[key].filter((r) => r.id !== id) : form[key] });
+
+  // ----- Print / PDF -----
+  const printQuotation = async (q, recordId) => {
+    const files = {};
+    for (const k of ["design", "mockup", "ownership"]) {
+      const d = await loadObj(`nova-doc-${recordId}-${k}`, { files: [] });
+      files[k] = (d.files || []).map((f) => f.name);
+    }
+    setPrintTitle(`Quotation-${q.projectId || recordId}`);
+    setPrintContent(<QuotationPrintLayout q={q} company={company} files={files} />);
   };
 
   const save = () => {
@@ -825,7 +899,18 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
           { key: "design", label: "Design Cost", render: (r) => fmt(quotationTotals(r).design) },
           { key: "material", label: "Material Cost", render: (r) => fmt(quotationTotals(r).material) },
           { key: "mhr", label: "MHR Cost", render: (r) => fmt(quotationTotals(r).mhr) },
+          { key: "labour", label: "Labour Cost", render: (r) => fmt(quotationTotals(r).labour) },
+          { key: "outsourcing", label: "Outsourcing", render: (r) => fmt(quotationTotals(r).outsourcing) },
           { key: "total", label: "Total", render: (r) => <span className="font-bold">{fmt(quotationTotals(r).total)}</span> },
+          {
+            key: "download",
+            label: "",
+            render: (r) => (
+              <button onClick={() => printQuotation(r, r.id)} className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:text-red-700 whitespace-nowrap">
+                <Printer size={13} /> Download PDF
+              </button>
+            ),
+          },
         ]}
         rows={[...quotations].reverse()}
         onDelete={(id) => setQuotations(quotations.filter((q) => q.id !== id))}
@@ -1144,22 +1229,331 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                   <div className="text-right text-sm mt-1">MHR total: <span className="font-bold">{fmt(totals.mhr)}</span></div>
                 </div>
 
+                {/* Labour */}
+                <div className="border-t border-neutral-100 pt-3">
+                  <div className="flex justify-between items-center mb-2 flex-wrap gap-2">
+                    <h5 className="text-sm font-semibold text-neutral-700">Labour Costs — from Employees &amp; Project Track Sheet</h5>
+                    <button onClick={importLabourFromTrackSheet} className="text-xs font-semibold text-red-600 hover:text-red-700">
+                      Import worker hours from Project Track Sheet
+                    </button>
+                  </div>
+                  {importMsg && <p className="text-xs text-neutral-500 mb-2">{importMsg}</p>}
+                  {!matchedOrder && form.projectId.trim() && (
+                    <p className="text-[11px] text-neutral-400 mb-2">Tip: if “{form.projectId.trim()}” matches an Order / Project ID, its worker hours can be imported here in one click.</p>
+                  )}
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-3">
+                    <div className="bg-neutral-50 border border-neutral-200 rounded-lg p-2.5"><div className="text-[10px] font-semibold text-neutral-400 uppercase">GS Hours</div><div className="text-sm font-bold text-neutral-800">{labGs.hours}</div></div>
+                    <div className="bg-neutral-50 border border-neutral-200 rounded-lg p-2.5"><div className="text-[10px] font-semibold text-neutral-400 uppercase">GS Cost</div><div className="text-sm font-bold text-neutral-800">{fmt(labGs.cost)}</div></div>
+                    <div className="bg-amber-50 border border-amber-200 rounded-lg p-2.5"><div className="text-[10px] font-semibold text-amber-600 uppercase">OT Hours</div><div className="text-sm font-bold text-amber-700">{labOt.hours}</div></div>
+                    <div className="bg-amber-50 border border-amber-200 rounded-lg p-2.5"><div className="text-[10px] font-semibold text-amber-600 uppercase">OT Cost</div><div className="text-sm font-bold text-amber-700">{fmt(labOt.cost)}</div></div>
+                  </div>
+                  {form.labour.length > 0 && (
+                    <div className="border border-neutral-200 rounded-lg overflow-hidden mb-2">
+                      <table className="w-full text-xs">
+                        <thead className="bg-neutral-50 text-neutral-500">
+                          <tr>
+                            <th className="text-left px-3 py-2">Employee</th>
+                            <th className="text-right px-3 py-2">Hours</th>
+                            <th className="text-left px-3 py-2">Type</th>
+                            <th className="text-right px-3 py-2">Cost</th>
+                            <th className="text-left px-3 py-2">Date</th>
+                            <th className="px-3 py-2"></th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {form.labour.map((l) => (
+                            <tr key={l.id} className="border-t border-neutral-100">
+                              <td className="px-3 py-1.5">{l.employeeName}</td>
+                              <td className="px-3 py-1.5 text-right">{l.hours || "—"}</td>
+                              <td className="px-3 py-1.5"><Pill tone={l.shiftType === "OT" ? "amber" : "gray"}>{l.shiftType === "OT" ? "OT" : "GS"}</Pill></td>
+                              <td className="px-3 py-1.5 text-right">{fmt(l.cost)}</td>
+                              <td className="px-3 py-1.5">{formatDateDMY(l.date)}</td>
+                              <td className="px-3 py-1.5 text-right">
+                                <button onClick={() => setForm({ ...form, labour: form.labour.filter((x) => x.id !== l.id) })} className="text-neutral-400 hover:text-red-600" title="Remove">
+                                  <Trash2 size={13} />
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                  <div className="grid grid-cols-12 gap-1.5 items-center bg-neutral-50 border border-neutral-200 rounded-lg p-2">
+                    <select className={`${inputCls} col-span-3 px-2`} value={labForm.employeeId} onChange={(e) => setLabForm({ ...labForm, employeeId: e.target.value })}>
+                      <option value="">— select employee —</option>
+                      {employees.map((e) => (
+                        <option key={e.id} value={e.id}>{e.name}{e.role ? ` · ${e.role}` : ""}</option>
+                      ))}
+                    </select>
+                    <input className={`${inputCls} col-span-2 px-2`} type="number" min="0" placeholder="Hours" value={labForm.hours} onChange={(e) => setLabForm({ ...labForm, hours: e.target.value })} />
+                    <select className={`${inputCls} col-span-2 px-2`} value={labForm.shiftType} onChange={(e) => setLabForm({ ...labForm, shiftType: e.target.value })}>
+                      <option value="GS">GS (General Shift)</option>
+                      <option value="OT">OT (Overtime)</option>
+                    </select>
+                    <input className={`${inputCls} col-span-2 px-2`} type="number" min="0" placeholder="₹ Cost" value={labForm.cost} onChange={(e) => setLabForm({ ...labForm, cost: e.target.value })} />
+                    <input className={`${inputCls} col-span-2 px-2`} type="date" value={labForm.date} onChange={(e) => setLabForm({ ...labForm, date: e.target.value })} />
+                    <button onClick={addLabour} disabled={!labForm.employeeId || !labForm.cost} className="col-span-1 text-red-600 hover:text-red-700 disabled:opacity-30 flex justify-center" title="Add labour entry">
+                      <Plus size={16} />
+                    </button>
+                  </div>
+                  {employees.length === 0 && <p className="text-[11px] text-neutral-400 mt-1.5">No employees added yet — add some in Employees &amp; Salary first.</p>}
+                  <div className="text-right text-sm mt-1">Labour total: <span className="font-bold">{fmt(totals.labour)}</span></div>
+                </div>
+
                 {/* Summary */}
-                <div className="border-t border-neutral-200 pt-3 grid grid-cols-4 gap-2 text-center">
+                <div className="border-t border-neutral-200 pt-3 grid grid-cols-3 md:grid-cols-6 gap-2 text-center">
                   <div className="bg-neutral-50 rounded-lg p-2"><div className="text-[11px] uppercase text-neutral-500">Design</div><div className="font-bold">{fmt(totals.design)}</div></div>
                   <div className="bg-neutral-50 rounded-lg p-2"><div className="text-[11px] uppercase text-neutral-500">Material</div><div className="font-bold">{fmt(totals.material)}</div></div>
                   <div className="bg-neutral-50 rounded-lg p-2"><div className="text-[11px] uppercase text-neutral-500">MHR</div><div className="font-bold">{fmt(totals.mhr)}</div></div>
+                  <div className="bg-neutral-50 rounded-lg p-2"><div className="text-[11px] uppercase text-neutral-500">Labour</div><div className="font-bold">{fmt(totals.labour)}</div></div>
+                  <div className="bg-neutral-50 rounded-lg p-2"><div className="text-[11px] uppercase text-neutral-500">Outsourcing</div><div className="font-bold">{fmt(totals.outsourcing)}</div></div>
                   <div className="bg-red-50 border border-red-200 rounded-lg p-2"><div className="text-[11px] uppercase text-red-600">Total Cost</div><div className="font-bold text-red-700">{fmt(totals.total)}</div></div>
                 </div>
               </div>
             </QuotationSection>
 
-            <div className="flex justify-end gap-2">
+            {/* 4 — Outsourcing Requirements */}
+            <QuotationSection number="4" title="Outsourcing Requirements" subtitle="Work or items to be outsourced — use + to add another box.">
+              <div className="space-y-2">
+                {form.outsourcing.map((o, idx) => (
+                  <div key={o.id} className="flex gap-2 items-start">
+                    <span className="text-xs text-neutral-400 mt-2.5 w-5 shrink-0">{idx + 1}.</span>
+                    <textarea
+                      className={`${inputCls} flex-1 min-h-[70px] resize-y`}
+                      value={o.text}
+                      onChange={(e) => updateRow("outsourcing", o.id, { text: e.target.value })}
+                      placeholder="Describe the outsourcing requirement…"
+                    />
+                    <input
+                      className={`${inputCls} w-36`}
+                      type="number"
+                      min="0"
+                      placeholder="₹ Cost"
+                      value={o.cost || ""}
+                      onChange={(e) => updateRow("outsourcing", o.id, { cost: e.target.value })}
+                    />
+                    {form.outsourcing.length > 1 && (
+                      <button onClick={() => removeRow("outsourcing", o.id)} className="text-neutral-300 hover:text-red-600 mt-2" title="Remove"><Trash2 size={15} /></button>
+                    )}
+                  </div>
+                ))}
+                <div className="flex justify-between items-center">
+                  <button onClick={() => addRow("outsourcing", { text: "", cost: "" })} className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:text-red-700">
+                    <Plus size={14} /> Add outsourcing requirement
+                  </button>
+                  <div className="bg-red-50 border border-red-200 rounded-lg px-3 py-1.5 text-sm">
+                    Outsourcing Total Cost: <span className="font-bold text-red-700">{fmt(totals.outsourcing)}</span>
+                  </div>
+                </div>
+              </div>
+            </QuotationSection>
+
+            {/* 5 — Part-wise Billing Amount */}
+            <QuotationSection number="5" title="Part-wise Billing Amount" subtitle="Billing amount for each part — use + to add more parts.">
+              <div className="space-y-2">
+                {form.partBilling.map((p, idx) => (
+                  <div key={p.id} className="flex gap-2 items-center">
+                    <span className="text-xs text-neutral-400 w-5 shrink-0">{idx + 1}.</span>
+                    <input className={`${inputCls} flex-1`} placeholder="Part name / description" value={p.part} onChange={(e) => updateRow("partBilling", p.id, { part: e.target.value })} />
+                    <input className={`${inputCls} w-40`} type="number" min="0" placeholder="₹ Amount" value={p.amount} onChange={(e) => updateRow("partBilling", p.id, { amount: e.target.value })} />
+                    {form.partBilling.length > 1 && (
+                      <button onClick={() => removeRow("partBilling", p.id)} className="text-neutral-300 hover:text-red-600" title="Remove"><Trash2 size={15} /></button>
+                    )}
+                  </div>
+                ))}
+                <div className="flex justify-between items-center">
+                  <button onClick={() => addRow("partBilling", { part: "", amount: "" })} className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:text-red-700">
+                    <Plus size={14} /> Add part
+                  </button>
+                  <div className="text-sm">Total billing amount: <span className="font-bold">{fmt(totals.billing)}</span></div>
+                </div>
+              </div>
+            </QuotationSection>
+
+            {/* 6 — Terms and Conditions */}
+            <QuotationSection number="6" title="Terms and Conditions" subtitle="Use + to add another term.">
+              <div className="space-y-2">
+                {form.terms.map((t, idx) => (
+                  <div key={t.id} className="flex gap-2 items-start">
+                    <span className="text-xs text-neutral-400 mt-2.5 w-5 shrink-0">{idx + 1}.</span>
+                    <textarea
+                      className={`${inputCls} flex-1 min-h-[60px] resize-y`}
+                      value={t.text}
+                      onChange={(e) => updateRow("terms", t.id, { text: e.target.value })}
+                      placeholder="e.g. Payment: 50% advance, balance before delivery"
+                    />
+                    {form.terms.length > 1 && (
+                      <button onClick={() => removeRow("terms", t.id)} className="text-neutral-300 hover:text-red-600 mt-2" title="Remove"><Trash2 size={15} /></button>
+                    )}
+                  </div>
+                ))}
+                <button onClick={() => addRow("terms", { text: "" })} className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:text-red-700">
+                  <Plus size={14} /> Add term
+                </button>
+              </div>
+            </QuotationSection>
+
+            <div className="flex justify-end gap-2 items-center">
+              <button
+                onClick={() => printQuotation({ ...form, projectId: form.projectId.trim() }, activeId)}
+                className="inline-flex items-center gap-1.5 border border-neutral-300 hover:border-red-400 hover:text-red-600 text-neutral-700 text-sm font-semibold px-4 py-2 rounded-lg transition"
+              >
+                <Printer size={15} /> Print PDF
+              </button>
               <button onClick={() => setOpen(false)} className="px-4 py-2 text-sm font-semibold text-neutral-600 hover:text-neutral-900">Cancel</button>
               <AddButton onClick={save} text={editingId ? "Save changes" : "Save Quotation"} disabled={!form.projectId.trim() || !!idWarning} />
             </div>
           </div>
         </Modal>
+      )}
+    </div>
+  );
+}
+
+
+function QuotationPrintLayout({ q, company, files }) {
+  const t = quotationTotals(q);
+  const th = { textAlign: "left", padding: 6, borderBottom: "1px solid #333" };
+  const thr = { ...th, textAlign: "right" };
+  const td = { padding: 6, borderBottom: "1px solid #eee" };
+  const tdr = { ...td, textAlign: "right" };
+  const h3 = { fontSize: 13, margin: "18px 0 6px", borderBottom: "2px solid #dc2626", paddingBottom: 3 };
+  const tbl = { width: "100%", borderCollapse: "collapse", fontSize: 11 };
+  const fileLine = (label, list) =>
+    list && list.length ? (
+      <p style={{ fontSize: 11, margin: "2px 0" }}><strong>{label}:</strong> {list.join(", ")}</p>
+    ) : null;
+  const filled = (arr, key) => (arr || []).filter((r) => String(r[key] || "").trim());
+  const outsourcing = (q.outsourcing || []).filter((o) => String(o.text || "").trim() || Number(o.cost));
+  const parts = (q.partBilling || []).filter((p) => String(p.part || "").trim() || Number(p.amount));
+  const terms = filled(q.terms, "text");
+
+  return (
+    <div style={{ fontFamily: "Arial, sans-serif", padding: 24 }}>
+      <div style={{ display: "flex", justifyContent: "space-between" }}>
+        <div>
+          <h1 style={{ fontSize: 20, marginBottom: 2 }}>{company?.name || "Company"}</h1>
+          <p style={{ fontSize: 12, color: "#666", margin: 0 }}>{company?.address}</p>
+          <p style={{ fontSize: 12, color: "#666", margin: 0 }}>GSTIN: {company?.gstin || "—"}</p>
+        </div>
+        <div style={{ textAlign: "right" }}>
+          <h2 style={{ fontSize: 18, margin: 0 }}>QUOTATION</h2>
+          <p style={{ fontSize: 12, margin: 0 }}>Internal Project ID: <strong>{q.projectId}</strong></p>
+          <p style={{ fontSize: 12, margin: 0 }}>Date: {formatDateDMY(q.date)}</p>
+        </div>
+      </div>
+
+      <h3 style={h3}>Pre-order Requirement</h3>
+      <p style={{ fontSize: 12, fontWeight: "bold", margin: "4px 0 2px" }}>Mockup requirements</p>
+      <p style={{ fontSize: 11, whiteSpace: "pre-wrap", margin: 0 }}>{q.mockupNotes || "—"}</p>
+      <p style={{ fontSize: 11, margin: "8px 0 2px" }}><strong>Ownership:</strong> {q.ownership || "—"}</p>
+      {fileLine("Mockup files", files?.mockup)}
+      {fileLine("Ownership documents", files?.ownership)}
+      {fileLine("Design files", files?.design)}
+
+      <h3 style={h3}>Costing</h3>
+      <table style={tbl}>
+        <tbody>
+          <tr><td style={td}><strong>Design Cost</strong> (3D design)</td><td style={tdr}>{fmt(t.design)}</td></tr>
+        </tbody>
+      </table>
+
+      {(q.materials || []).length > 0 && (
+        <>
+          <p style={{ fontSize: 12, fontWeight: "bold", margin: "12px 0 4px" }}>Material Cost</p>
+          <table style={tbl}>
+            <thead><tr><th style={th}>Material</th><th style={thr}>Qty</th><th style={thr}>Unit Cost</th><th style={thr}>Cost</th></tr></thead>
+            <tbody>
+              {q.materials.map((m) => (
+                <tr key={m.id}><td style={td}>{m.name}</td><td style={tdr}>{m.qty} {m.unit}</td><td style={tdr}>{fmt(m.unitCost)}</td><td style={tdr}>{fmt(Number(m.qty || 0) * Number(m.unitCost || 0))}</td></tr>
+              ))}
+              <tr style={{ fontWeight: "bold" }}><td style={td} colSpan={3}>Material total</td><td style={tdr}>{fmt(t.material)}</td></tr>
+            </tbody>
+          </table>
+        </>
+      )}
+
+      {(q.mhr || []).length > 0 && (
+        <>
+          <p style={{ fontSize: 12, fontWeight: "bold", margin: "12px 0 4px" }}>Machine Hour Running Cost (MHR)</p>
+          <table style={tbl}>
+            <thead><tr><th style={th}>Machine</th><th style={thr}>Hours</th><th style={thr}>Rate / hr</th><th style={thr}>Cost</th></tr></thead>
+            <tbody>
+              {q.mhr.map((m) => (
+                <tr key={m.id}><td style={td}>{m.name}</td><td style={tdr}>{m.hours}</td><td style={tdr}>{fmt(m.rate)}</td><td style={tdr}>{fmt(Number(m.hours || 0) * Number(m.rate || 0))}</td></tr>
+              ))}
+              <tr style={{ fontWeight: "bold" }}><td style={td} colSpan={3}>MHR total</td><td style={tdr}>{fmt(t.mhr)}</td></tr>
+            </tbody>
+          </table>
+        </>
+      )}
+
+      {(q.labour || []).length > 0 && (
+        <>
+          <p style={{ fontSize: 12, fontWeight: "bold", margin: "12px 0 4px" }}>Labour Costs</p>
+          <table style={tbl}>
+            <thead><tr><th style={th}>Employee</th><th style={thr}>Hours</th><th style={th}>Type</th><th style={th}>Date</th><th style={thr}>Cost</th></tr></thead>
+            <tbody>
+              {q.labour.map((l) => (
+                <tr key={l.id}><td style={td}>{l.employeeName}</td><td style={tdr}>{l.hours || "—"}</td><td style={td}>{l.shiftType === "OT" ? "OT" : "GS"}</td><td style={td}>{formatDateDMY(l.date)}</td><td style={tdr}>{fmt(l.cost)}</td></tr>
+              ))}
+              <tr style={{ fontWeight: "bold" }}><td style={td} colSpan={4}>Labour total</td><td style={tdr}>{fmt(t.labour)}</td></tr>
+            </tbody>
+          </table>
+        </>
+      )}
+
+      <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 12 }}>
+        <table style={{ fontSize: 12, width: 280 }}>
+          <tbody>
+            <tr><td style={{ padding: 3 }}>Design</td><td style={{ padding: 3, textAlign: "right" }}>{fmt(t.design)}</td></tr>
+            <tr><td style={{ padding: 3 }}>Material</td><td style={{ padding: 3, textAlign: "right" }}>{fmt(t.material)}</td></tr>
+            <tr><td style={{ padding: 3 }}>MHR</td><td style={{ padding: 3, textAlign: "right" }}>{fmt(t.mhr)}</td></tr>
+            <tr><td style={{ padding: 3 }}>Labour</td><td style={{ padding: 3, textAlign: "right" }}>{fmt(t.labour)}</td></tr>
+            <tr><td style={{ padding: 3 }}>Outsourcing</td><td style={{ padding: 3, textAlign: "right" }}>{fmt(t.outsourcing)}</td></tr>
+            <tr style={{ borderTop: "1px solid #333", fontWeight: "bold" }}><td style={{ padding: 3 }}>Total Cost</td><td style={{ padding: 3, textAlign: "right" }}>{fmt(t.total)}</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      {outsourcing.length > 0 && (
+        <>
+          <h3 style={h3}>Outsourcing Requirements</h3>
+          <table style={tbl}>
+            <thead><tr><th style={th}>#</th><th style={th}>Requirement</th><th style={thr}>Cost</th></tr></thead>
+            <tbody>
+              {outsourcing.map((o, i) => (
+                <tr key={o.id}><td style={td}>{i + 1}</td><td style={{ ...td, whiteSpace: "pre-wrap" }}>{o.text}</td><td style={tdr}>{fmt(o.cost)}</td></tr>
+              ))}
+              <tr style={{ fontWeight: "bold" }}><td style={td} colSpan={2}>Outsourcing total cost</td><td style={tdr}>{fmt(t.outsourcing)}</td></tr>
+            </tbody>
+          </table>
+        </>
+      )}
+
+      {parts.length > 0 && (
+        <>
+          <h3 style={h3}>Part-wise Billing Amount</h3>
+          <table style={tbl}>
+            <thead><tr><th style={th}>#</th><th style={th}>Part</th><th style={thr}>Amount</th></tr></thead>
+            <tbody>
+              {parts.map((p, i) => (
+                <tr key={p.id}><td style={td}>{i + 1}</td><td style={td}>{p.part}</td><td style={tdr}>{fmt(p.amount)}</td></tr>
+              ))}
+              <tr style={{ fontWeight: "bold" }}><td style={td} colSpan={2}>Total billing amount</td><td style={tdr}>{fmt(t.billing)}</td></tr>
+            </tbody>
+          </table>
+        </>
+      )}
+
+      {terms.length > 0 && (
+        <>
+          <h3 style={h3}>Terms and Conditions</h3>
+          <ol style={{ fontSize: 11, margin: 0, paddingLeft: 18 }}>
+            {terms.map((x) => (<li key={x.id} style={{ whiteSpace: "pre-wrap", marginBottom: 4 }}>{x.text}</li>))}
+          </ol>
+        </>
       )}
     </div>
   );
@@ -1532,6 +1926,11 @@ export default function NovaOps() {
             inventory={inventory}
             machines={quotationMachines}
             setMachines={setQuotationMachines}
+            orders={orders}
+            employees={employees}
+            company={company}
+            setPrintContent={setPrintContent}
+            setPrintTitle={setPrintTitle}
           />
         )}
         {tab === "orders" && (
