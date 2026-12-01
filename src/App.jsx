@@ -28,6 +28,7 @@ const KEYS = {
   whatsappRecipients: "nova-whatsapp-recipients",
   quotations: "nova-quotations",
   quotationMachines: "nova-quotation-machines",
+  quotationTimelineTags: "nova-quotation-timeline-tags",
 };
 
 // Persistence: Supabase Postgres (table `app_storage`, one row per key) — real
@@ -693,6 +694,12 @@ const DEFAULT_QUOTATION_MACHINES = [
   { id: "m-5axis", name: "5 Axis Machine", rate: "" },
   { id: "m-3axis", name: "3 Axis Machine", rate: "" },
 ];
+// Timeline tags (Plan / Design / Work …) — managed through "Manage Timeline".
+const DEFAULT_TIMELINE_TAGS = [
+  { id: "t-plan", name: "Plan" },
+  { id: "t-design", name: "Design" },
+  { id: "t-work", name: "Work" },
+];
 const DESIGN_FILE_ACCEPT = ".pdf,.dwg,.dxf,.step,.stp,.iges,.igs,.stl,.3dm,.sldprt,.sldasm,.f3d,.obj,image/*";
 
 const blankQuotation = () => ({
@@ -705,7 +712,8 @@ const blankQuotation = () => ({
   mhr: [],       // { id, machineId, name, hours, rate }
   labour: [],    // { id, srcId?, employeeId, employeeName, hours, shiftType, cost, date }
   outsourcing: [{ id: uid(), text: "", cost: "" }],
-  partBilling: [{ id: uid(), part: "", amount: "" }],
+  partBilling: [{ id: uid(), partId: "", part: "", amount: "" }],
+  timeline: [], // { id, tagId, tag, from, to }
   terms: [{ id: uid(), text: "" }],
 });
 
@@ -734,7 +742,7 @@ function QuotationSection({ number, title, subtitle, children }) {
   );
 }
 
-function QuotationTab({ quotations, setQuotations, inventory, machines, setMachines, orders, employees, company, setPrintContent, setPrintTitle }) {
+function QuotationTab({ quotations, setQuotations, inventory, machines, setMachines, timelineTags, setTimelineTags, employees, company, setPrintContent, setPrintTitle }) {
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [activeId, setActiveId] = useState(null);
@@ -744,7 +752,9 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
   const [matPick, setMatPick] = useState({ itemId: "", qty: "" });
   const [mhrPick, setMhrPick] = useState({ machineId: "", hours: "", rate: "" });
   const [labForm, setLabForm] = useState({ employeeId: "", hours: "", shiftType: "GS", cost: "", date: todayISO() });
-  const [importMsg, setImportMsg] = useState("");
+  const [showTimelineTags, setShowTimelineTags] = useState(false);
+  const [newTag, setNewTag] = useState("");
+  const [tlPick, setTlPick] = useState({ tagId: "", from: "", to: "" });
 
   const openAdd = () => {
     setForm(blankQuotation());
@@ -753,7 +763,8 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
     setMatPick({ itemId: "", qty: "" });
     setMhrPick({ machineId: "", hours: "", rate: "" });
     setLabForm({ employeeId: "", hours: "", shiftType: "GS", cost: "", date: todayISO() });
-    setImportMsg("");
+    setTlPick({ tagId: "", from: "", to: "" });
+    setShowTimelineTags(false);
     setShowMachines(false);
     setOpen(true);
   };
@@ -771,7 +782,8 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
     setMatPick({ itemId: "", qty: "" });
     setMhrPick({ machineId: "", hours: "", rate: "" });
     setLabForm({ employeeId: "", hours: "", shiftType: "GS", cost: "", date: todayISO() });
-    setImportMsg("");
+    setTlPick({ tagId: "", from: "", to: "" });
+    setShowTimelineTags(false);
     setShowMachines(false);
     setOpen(true);
   };
@@ -821,8 +833,19 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
     setNewMachine({ name: "", rate: "" });
   };
 
-  // ----- Labour (same entries as Project Track Sheet → Worker hours) -----
-  const matchedOrder = orders.find((o) => form.projectId.trim() && (o.name || "").trim().toLowerCase() === form.projectId.trim().toLowerCase());
+  // ----- Labour (pulled from the Employees & Salary tab) -----
+  // Hourly rate = monthly salary ÷ 30 days ÷ 8 hours — the same ÷30 per-day
+  // convention Payroll uses. The cost auto-fills from hours but stays editable.
+  const hourlyRateOf = (emp) => (emp ? Number(emp.salary || 0) / 30 / 8 : 0);
+  const labEmp = employees.find((e) => e.id === labForm.employeeId);
+  const updateLabForm = (patch) => {
+    const next = { ...labForm, ...patch };
+    if ("employeeId" in patch || "hours" in patch) {
+      const emp = employees.find((e) => e.id === next.employeeId);
+      next.cost = emp && Number(next.hours) ? String(Math.round(Number(next.hours) * hourlyRateOf(emp))) : "";
+    }
+    setLabForm(next);
+  };
   const addLabour = () => {
     const emp = employees.find((e) => e.id === labForm.employeeId);
     if (!emp || !labForm.cost) return;
@@ -832,25 +855,20 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
     });
     setLabForm({ employeeId: "", hours: "", shiftType: "GS", cost: "", date: todayISO() });
   };
-  const importLabourFromTrackSheet = () => {
-    if (!matchedOrder) {
-      setImportMsg("No project with this Internal Project ID found in Orders / Projects.");
-      return;
-    }
-    const have = new Set(form.labour.map((l) => l.srcId).filter(Boolean));
-    const fresh = (matchedOrder.employeeEntries || []).filter((e) => !have.has(e.id));
-    if (!fresh.length) {
-      setImportMsg((matchedOrder.employeeEntries || []).length ? "Everything from the Project Track Sheet is already added." : "The Project Track Sheet has no worker hours for this project yet.");
-      return;
-    }
-    setForm({
-      ...form,
-      labour: [
-        ...form.labour,
-        ...fresh.map((e) => ({ id: uid(), srcId: e.id, employeeId: e.employeeId, employeeName: e.employeeName, hours: e.hours, shiftType: e.shiftType || "GS", cost: e.cost, date: e.date })),
-      ],
-    });
-    setImportMsg(`Added ${fresh.length} entr${fresh.length === 1 ? "y" : "ies"} from the Project Track Sheet.`);
+
+  // ----- Timeline -----
+  const addTimelineTag = () => {
+    const name = newTag.trim();
+    if (!name || timelineTags.some((t) => t.name.toLowerCase() === name.toLowerCase())) return;
+    setTimelineTags([...timelineTags, { id: uid(), name }]);
+    setNewTag("");
+  };
+  const tlBad = tlPick.from && tlPick.to && tlPick.to < tlPick.from;
+  const addTimeline = () => {
+    const tag = timelineTags.find((t) => t.id === tlPick.tagId);
+    if (!tag || !tlPick.from || !tlPick.to || tlBad) return;
+    setForm({ ...form, timeline: [...form.timeline, { id: uid(), tagId: tag.id, tag: tag.name, from: tlPick.from, to: tlPick.to }] });
+    setTlPick({ tagId: "", from: "", to: "" });
   };
 
   // ----- Repeatable boxes (outsourcing / part billing / terms) -----
@@ -1229,18 +1247,9 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                   <div className="text-right text-sm mt-1">MHR total: <span className="font-bold">{fmt(totals.mhr)}</span></div>
                 </div>
 
-                {/* Labour */}
+                {/* Labour — from Employees & Salary */}
                 <div className="border-t border-neutral-100 pt-3">
-                  <div className="flex justify-between items-center mb-2 flex-wrap gap-2">
-                    <h5 className="text-sm font-semibold text-neutral-700">Labour Costs — from Employees &amp; Project Track Sheet</h5>
-                    <button onClick={importLabourFromTrackSheet} className="text-xs font-semibold text-red-600 hover:text-red-700">
-                      Import worker hours from Project Track Sheet
-                    </button>
-                  </div>
-                  {importMsg && <p className="text-xs text-neutral-500 mb-2">{importMsg}</p>}
-                  {!matchedOrder && form.projectId.trim() && (
-                    <p className="text-[11px] text-neutral-400 mb-2">Tip: if “{form.projectId.trim()}” matches an Order / Project ID, its worker hours can be imported here in one click.</p>
-                  )}
+                  <h5 className="text-sm font-semibold text-neutral-700 mb-2">Labour Costs — from Employees &amp; Salary</h5>
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-3">
                     <div className="bg-neutral-50 border border-neutral-200 rounded-lg p-2.5"><div className="text-[10px] font-semibold text-neutral-400 uppercase">GS Hours</div><div className="text-sm font-bold text-neutral-800">{labGs.hours}</div></div>
                     <div className="bg-neutral-50 border border-neutral-200 rounded-lg p-2.5"><div className="text-[10px] font-semibold text-neutral-400 uppercase">GS Cost</div><div className="text-sm font-bold text-neutral-800">{fmt(labGs.cost)}</div></div>
@@ -1280,13 +1289,13 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                     </div>
                   )}
                   <div className="grid grid-cols-12 gap-1.5 items-center bg-neutral-50 border border-neutral-200 rounded-lg p-2">
-                    <select className={`${inputCls} col-span-3 px-2`} value={labForm.employeeId} onChange={(e) => setLabForm({ ...labForm, employeeId: e.target.value })}>
+                    <select className={`${inputCls} col-span-3 px-2`} value={labForm.employeeId} onChange={(e) => updateLabForm({ employeeId: e.target.value })}>
                       <option value="">— select employee —</option>
                       {employees.map((e) => (
                         <option key={e.id} value={e.id}>{e.name}{e.role ? ` · ${e.role}` : ""}</option>
                       ))}
                     </select>
-                    <input className={`${inputCls} col-span-2 px-2`} type="number" min="0" placeholder="Hours" value={labForm.hours} onChange={(e) => setLabForm({ ...labForm, hours: e.target.value })} />
+                    <input className={`${inputCls} col-span-2 px-2`} type="number" min="0" placeholder="Hours" value={labForm.hours} onChange={(e) => updateLabForm({ hours: e.target.value })} />
                     <select className={`${inputCls} col-span-2 px-2`} value={labForm.shiftType} onChange={(e) => setLabForm({ ...labForm, shiftType: e.target.value })}>
                       <option value="GS">GS (General Shift)</option>
                       <option value="OT">OT (Overtime)</option>
@@ -1297,8 +1306,48 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                       <Plus size={16} />
                     </button>
                   </div>
-                  {employees.length === 0 && <p className="text-[11px] text-neutral-400 mt-1.5">No employees added yet — add some in Employees &amp; Salary first.</p>}
+                  {labEmp ? (
+                    <p className="text-[11px] text-neutral-400 mt-1.5">{labEmp.name}: monthly salary {fmt(labEmp.salary)} → {fmt(hourlyRateOf(labEmp))}/hour (salary ÷ 30 days ÷ 8 hrs). Cost fills in from the hours — you can still edit it.</p>
+                  ) : (
+                    <p className="text-[11px] text-neutral-400 mt-1.5">Pick an employee — the cost is worked out from the monthly salary in Employees &amp; Salary.</p>
+                  )}
+                  {employees.length === 0 && <p className="text-[11px] text-neutral-400 mt-1">No employees added yet — add some in Employees &amp; Salary first.</p>}
                   <div className="text-right text-sm mt-1">Labour total: <span className="font-bold">{fmt(totals.labour)}</span></div>
+                </div>
+
+                {/* Outsourcing Requirements */}
+                <div className="border-t border-neutral-100 pt-3">
+                  <h5 className="text-sm font-semibold text-neutral-700 mb-2">Outsourcing Requirements</h5>
+                  <div className="space-y-2">
+                    {form.outsourcing.map((o, idx) => (
+                      <div key={o.id} className="flex gap-2 items-start">
+                        <span className="text-xs text-neutral-400 mt-2.5 w-5 shrink-0">{idx + 1}.</span>
+                        <textarea
+                          className={`${inputCls} flex-1 min-h-[70px] resize-y`}
+                          value={o.text}
+                          onChange={(e) => updateRow("outsourcing", o.id, { text: e.target.value })}
+                          placeholder="Describe the outsourcing requirement…"
+                        />
+                        <input
+                          className={`${inputCls} w-36`}
+                          type="number"
+                          min="0"
+                          placeholder="₹ Cost"
+                          value={o.cost || ""}
+                          onChange={(e) => updateRow("outsourcing", o.id, { cost: e.target.value })}
+                        />
+                        {form.outsourcing.length > 1 && (
+                          <button onClick={() => removeRow("outsourcing", o.id)} className="text-neutral-300 hover:text-red-600 mt-2" title="Remove"><Trash2 size={15} /></button>
+                        )}
+                      </div>
+                    ))}
+                    <div className="flex justify-between items-center">
+                      <button onClick={() => addRow("outsourcing", { text: "", cost: "" })} className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:text-red-700">
+                        <Plus size={14} /> Add outsourcing requirement
+                      </button>
+                      <div className="text-sm">Outsourcing total: <span className="font-bold">{fmt(totals.outsourcing)}</span></div>
+                    </div>
+                  </div>
                 </div>
 
                 {/* Summary */}
@@ -1313,61 +1362,132 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
               </div>
             </QuotationSection>
 
-            {/* 4 — Outsourcing Requirements */}
-            <QuotationSection number="4" title="Outsourcing Requirements" subtitle="Work or items to be outsourced — use + to add another box.">
+            {/* 4 — Part-wise Billing Amount */}
+            <QuotationSection number="4" title="Part-wise Billing Amount" subtitle="Project ID, Part ID, Part Name and Amount — use + to add more parts.">
               <div className="space-y-2">
-                {form.outsourcing.map((o, idx) => (
-                  <div key={o.id} className="flex gap-2 items-start">
-                    <span className="text-xs text-neutral-400 mt-2.5 w-5 shrink-0">{idx + 1}.</span>
-                    <textarea
-                      className={`${inputCls} flex-1 min-h-[70px] resize-y`}
-                      value={o.text}
-                      onChange={(e) => updateRow("outsourcing", o.id, { text: e.target.value })}
-                      placeholder="Describe the outsourcing requirement…"
-                    />
-                    <input
-                      className={`${inputCls} w-36`}
-                      type="number"
-                      min="0"
-                      placeholder="₹ Cost"
-                      value={o.cost || ""}
-                      onChange={(e) => updateRow("outsourcing", o.id, { cost: e.target.value })}
-                    />
-                    {form.outsourcing.length > 1 && (
-                      <button onClick={() => removeRow("outsourcing", o.id)} className="text-neutral-300 hover:text-red-600 mt-2" title="Remove"><Trash2 size={15} /></button>
-                    )}
-                  </div>
-                ))}
-                <div className="flex justify-between items-center">
-                  <button onClick={() => addRow("outsourcing", { text: "", cost: "" })} className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:text-red-700">
-                    <Plus size={14} /> Add outsourcing requirement
-                  </button>
-                  <div className="bg-red-50 border border-red-200 rounded-lg px-3 py-1.5 text-sm">
-                    Outsourcing Total Cost: <span className="font-bold text-red-700">{fmt(totals.outsourcing)}</span>
-                  </div>
+                <div className="grid grid-cols-12 gap-2 text-[11px] font-semibold text-neutral-500 uppercase px-1">
+                  <span className="col-span-3">Project ID</span>
+                  <span className="col-span-2">Part ID</span>
+                  <span className="col-span-4">Part Name</span>
+                  <span className="col-span-2">Amount</span>
+                  <span className="col-span-1"></span>
                 </div>
-              </div>
-            </QuotationSection>
-
-            {/* 5 — Part-wise Billing Amount */}
-            <QuotationSection number="5" title="Part-wise Billing Amount" subtitle="Billing amount for each part — use + to add more parts.">
-              <div className="space-y-2">
-                {form.partBilling.map((p, idx) => (
-                  <div key={p.id} className="flex gap-2 items-center">
-                    <span className="text-xs text-neutral-400 w-5 shrink-0">{idx + 1}.</span>
-                    <input className={`${inputCls} flex-1`} placeholder="Part name / description" value={p.part} onChange={(e) => updateRow("partBilling", p.id, { part: e.target.value })} />
-                    <input className={`${inputCls} w-40`} type="number" min="0" placeholder="₹ Amount" value={p.amount} onChange={(e) => updateRow("partBilling", p.id, { amount: e.target.value })} />
-                    {form.partBilling.length > 1 && (
-                      <button onClick={() => removeRow("partBilling", p.id)} className="text-neutral-300 hover:text-red-600" title="Remove"><Trash2 size={15} /></button>
-                    )}
+                {form.partBilling.map((p) => (
+                  <div key={p.id} className="grid grid-cols-12 gap-2 items-center">
+                    <input className={`${inputCls} col-span-3 bg-neutral-50`} value={form.projectId} readOnly placeholder="Internal Project ID" title="Taken from the Internal Project ID above" />
+                    <input className={`${inputCls} col-span-2`} placeholder="Part ID" value={p.partId || ""} onChange={(e) => updateRow("partBilling", p.id, { partId: e.target.value })} />
+                    <input className={`${inputCls} col-span-4`} placeholder="Part name" value={p.part || ""} onChange={(e) => updateRow("partBilling", p.id, { part: e.target.value })} />
+                    <input className={`${inputCls} col-span-2`} type="number" min="0" placeholder="₹ Amount" value={p.amount || ""} onChange={(e) => updateRow("partBilling", p.id, { amount: e.target.value })} />
+                    <div className="col-span-1 flex justify-center">
+                      {form.partBilling.length > 1 && (
+                        <button onClick={() => removeRow("partBilling", p.id)} className="text-neutral-300 hover:text-red-600" title="Remove"><Trash2 size={15} /></button>
+                      )}
+                    </div>
                   </div>
                 ))}
                 <div className="flex justify-between items-center">
-                  <button onClick={() => addRow("partBilling", { part: "", amount: "" })} className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:text-red-700">
+                  <button onClick={() => addRow("partBilling", { partId: "", part: "", amount: "" })} className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:text-red-700">
                     <Plus size={14} /> Add part
                   </button>
                   <div className="text-sm">Total billing amount: <span className="font-bold">{fmt(totals.billing)}</span></div>
                 </div>
+              </div>
+            </QuotationSection>
+
+            {/* 5 — Timeline */}
+            <QuotationSection number="5" title="Timeline" subtitle="Add timeline stages (Plan, Design, Work …) with From and To dates. Stages are managed with “Manage Timeline”.">
+              <div className="space-y-3">
+                <div className="flex justify-end">
+                  <button onClick={() => setShowTimelineTags(!showTimelineTags)} className="text-xs font-semibold text-red-600 hover:text-red-700">
+                    {showTimelineTags ? "Hide Manage Timeline" : "Manage Timeline"}
+                  </button>
+                </div>
+                {showTimelineTags && (
+                  <div className="border border-neutral-200 rounded-lg p-3 bg-neutral-50 space-y-2">
+                    <p className="text-xs text-neutral-500">Timeline tags — these appear in the dropdown below.</p>
+                    <div className="flex flex-wrap gap-2">
+                      {timelineTags.map((t) => (
+                        <span key={t.id} className="inline-flex items-center gap-1 bg-white border border-neutral-200 rounded-full pl-3 pr-2 py-1 text-sm">
+                          {t.name}
+                          <button
+                            onClick={() => { if (window.confirm(`Remove the "${t.name}" tag from the list?`)) setTimelineTags(timelineTags.filter((x) => x.id !== t.id)); }}
+                            className="text-neutral-300 hover:text-red-600"
+                            title="Remove tag"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                    <div className="flex gap-2 items-center border-t border-neutral-200 pt-2">
+                      <input
+                        className={`${inputCls} flex-1`}
+                        placeholder="New timeline tag (e.g. Testing, Dispatch)"
+                        value={newTag}
+                        onChange={(e) => setNewTag(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === "Enter") addTimelineTag(); }}
+                      />
+                      <button onClick={addTimelineTag} disabled={!newTag.trim()} className="text-red-600 hover:text-red-700 disabled:opacity-30 px-2" title="Add tag">
+                        <Plus size={18} />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {form.timeline.length > 0 && (
+                  <div className="border border-neutral-200 rounded-lg overflow-hidden">
+                    <table className="w-full text-sm">
+                      <thead className="bg-neutral-50 text-xs text-neutral-500 uppercase">
+                        <tr>
+                          <th className="px-3 py-2 text-left">Stage</th>
+                          <th className="px-3 py-2 text-left">From</th>
+                          <th className="px-3 py-2 text-left">To</th>
+                          <th className="w-8"></th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {form.timeline.map((t) => (
+                          <tr key={t.id} className="border-t border-neutral-100">
+                            <td className="px-3 py-2 font-medium">{t.tag}</td>
+                            <td className="px-3 py-2">{formatDateDMY(t.from)}</td>
+                            <td className="px-3 py-2">{formatDateDMY(t.to)}</td>
+                            <td className="px-2 text-right">
+                              <button onClick={() => setForm({ ...form, timeline: form.timeline.filter((x) => x.id !== t.id) })} className="text-neutral-300 hover:text-red-600" title="Remove">
+                                <Trash2 size={14} />
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-12 gap-2 items-end bg-neutral-50 border border-neutral-200 rounded-lg p-2">
+                  <div className="col-span-4">
+                    <select className={`${inputCls} w-full`} value={tlPick.tagId} onChange={(e) => setTlPick({ ...tlPick, tagId: e.target.value })}>
+                      <option value="">— select stage —</option>
+                      {timelineTags.map((t) => (<option key={t.id} value={t.id}>{t.name}</option>))}
+                    </select>
+                  </div>
+                  <div className="col-span-3">
+                    <span className="text-[11px] text-neutral-500">From</span>
+                    <input type="date" className={`${inputCls} w-full`} value={tlPick.from} onChange={(e) => setTlPick({ ...tlPick, from: e.target.value })} />
+                  </div>
+                  <div className="col-span-3">
+                    <span className="text-[11px] text-neutral-500">To</span>
+                    <input type="date" className={`${inputCls} w-full`} min={tlPick.from || undefined} value={tlPick.to} onChange={(e) => setTlPick({ ...tlPick, to: e.target.value })} />
+                  </div>
+                  <button
+                    onClick={addTimeline}
+                    disabled={!tlPick.tagId || !tlPick.from || !tlPick.to || tlBad}
+                    className="col-span-2 text-red-600 hover:text-red-700 disabled:opacity-30 flex justify-center pb-2"
+                    title="Add timeline stage"
+                  >
+                    <Plus size={18} />
+                  </button>
+                </div>
+                {tlBad && <p className="text-xs text-red-600">The “To” date can’t be before the “From” date.</p>}
               </div>
             </QuotationSection>
 
@@ -1393,6 +1513,32 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                 </button>
               </div>
             </QuotationSection>
+
+            {/* Total Quotation Cost */}
+            <div className="border-2 border-red-200 bg-red-50 rounded-xl p-4">
+              <div className="flex justify-between items-center flex-wrap gap-3">
+                <div>
+                  <div className="text-xs font-semibold uppercase tracking-wide text-red-600">Total Quotation Cost</div>
+                  <div className="text-[11px] text-neutral-500 mt-0.5">
+                    Design {fmt(totals.design)} + Material {fmt(totals.material)} + MHR {fmt(totals.mhr)} + Labour {fmt(totals.labour)} + Outsourcing {fmt(totals.outsourcing)}
+                  </div>
+                </div>
+                <div className="text-3xl font-bold text-red-700">{fmt(totals.total)}</div>
+              </div>
+              {totals.billing > 0 && (
+                <div className="flex justify-between text-sm border-t border-red-200 mt-3 pt-2">
+                  <span className="text-neutral-600">Total part-wise billing amount</span>
+                  <span className="font-bold text-neutral-800">{fmt(totals.billing)}</span>
+                </div>
+              )}
+            </div>
+
+            {/* Company seal */}
+            <div className="flex justify-end pr-2">
+              <div className="w-28 h-28 rounded-full border-2 border-dashed border-neutral-400 flex items-center justify-center text-center text-xs font-semibold text-neutral-400 uppercase tracking-wide">
+                Company<br />seal
+              </div>
+            </div>
 
             <div className="flex justify-end gap-2 items-center">
               <button
@@ -1426,7 +1572,8 @@ function QuotationPrintLayout({ q, company, files }) {
     ) : null;
   const filled = (arr, key) => (arr || []).filter((r) => String(r[key] || "").trim());
   const outsourcing = (q.outsourcing || []).filter((o) => String(o.text || "").trim() || Number(o.cost));
-  const parts = (q.partBilling || []).filter((p) => String(p.part || "").trim() || Number(p.amount));
+  const parts = (q.partBilling || []).filter((p) => String(p.part || "").trim() || String(p.partId || "").trim() || Number(p.amount));
+  const timeline = (q.timeline || []);
   const terms = filled(q.terms, "text");
 
   return (
@@ -1504,6 +1651,21 @@ function QuotationPrintLayout({ q, company, files }) {
         </>
       )}
 
+      {outsourcing.length > 0 && (
+        <>
+          <p style={{ fontSize: 12, fontWeight: "bold", margin: "12px 0 4px" }}>Outsourcing Requirements</p>
+          <table style={tbl}>
+            <thead><tr><th style={th}>#</th><th style={th}>Requirement</th><th style={thr}>Cost</th></tr></thead>
+            <tbody>
+              {outsourcing.map((o, i) => (
+                <tr key={o.id}><td style={td}>{i + 1}</td><td style={{ ...td, whiteSpace: "pre-wrap" }}>{o.text}</td><td style={tdr}>{fmt(o.cost)}</td></tr>
+              ))}
+              <tr style={{ fontWeight: "bold" }}><td style={td} colSpan={2}>Outsourcing total cost</td><td style={tdr}>{fmt(t.outsourcing)}</td></tr>
+            </tbody>
+          </table>
+        </>
+      )}
+
       <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 12 }}>
         <table style={{ fontSize: 12, width: 280 }}>
           <tbody>
@@ -1517,31 +1679,30 @@ function QuotationPrintLayout({ q, company, files }) {
         </table>
       </div>
 
-      {outsourcing.length > 0 && (
+      {parts.length > 0 && (
         <>
-          <h3 style={h3}>Outsourcing Requirements</h3>
+          <h3 style={h3}>Part-wise Billing Amount</h3>
           <table style={tbl}>
-            <thead><tr><th style={th}>#</th><th style={th}>Requirement</th><th style={thr}>Cost</th></tr></thead>
+            <thead><tr><th style={th}>Project ID</th><th style={th}>Part ID</th><th style={th}>Part Name</th><th style={thr}>Amount</th></tr></thead>
             <tbody>
-              {outsourcing.map((o, i) => (
-                <tr key={o.id}><td style={td}>{i + 1}</td><td style={{ ...td, whiteSpace: "pre-wrap" }}>{o.text}</td><td style={tdr}>{fmt(o.cost)}</td></tr>
+              {parts.map((p) => (
+                <tr key={p.id}><td style={td}>{q.projectId}</td><td style={td}>{p.partId || "—"}</td><td style={td}>{p.part}</td><td style={tdr}>{fmt(p.amount)}</td></tr>
               ))}
-              <tr style={{ fontWeight: "bold" }}><td style={td} colSpan={2}>Outsourcing total cost</td><td style={tdr}>{fmt(t.outsourcing)}</td></tr>
+              <tr style={{ fontWeight: "bold" }}><td style={td} colSpan={3}>Total billing amount</td><td style={tdr}>{fmt(t.billing)}</td></tr>
             </tbody>
           </table>
         </>
       )}
 
-      {parts.length > 0 && (
+      {timeline.length > 0 && (
         <>
-          <h3 style={h3}>Part-wise Billing Amount</h3>
+          <h3 style={h3}>Timeline</h3>
           <table style={tbl}>
-            <thead><tr><th style={th}>#</th><th style={th}>Part</th><th style={thr}>Amount</th></tr></thead>
+            <thead><tr><th style={th}>Stage</th><th style={th}>From</th><th style={th}>To</th></tr></thead>
             <tbody>
-              {parts.map((p, i) => (
-                <tr key={p.id}><td style={td}>{i + 1}</td><td style={td}>{p.part}</td><td style={tdr}>{fmt(p.amount)}</td></tr>
+              {timeline.map((x) => (
+                <tr key={x.id}><td style={td}>{x.tag}</td><td style={td}>{formatDateDMY(x.from)}</td><td style={td}>{formatDateDMY(x.to)}</td></tr>
               ))}
-              <tr style={{ fontWeight: "bold" }}><td style={td} colSpan={2}>Total billing amount</td><td style={tdr}>{fmt(t.billing)}</td></tr>
             </tbody>
           </table>
         </>
@@ -1555,6 +1716,17 @@ function QuotationPrintLayout({ q, company, files }) {
           </ol>
         </>
       )}
+
+      <div style={{ marginTop: 20, border: "2px solid #dc2626", borderRadius: 6, padding: "10px 14px", display: "flex", justifyContent: "space-between", alignItems: "center", pageBreakInside: "avoid" }}>
+        <span style={{ fontSize: 13, fontWeight: "bold", textTransform: "uppercase" }}>Total Quotation Cost</span>
+        <span style={{ fontSize: 20, fontWeight: "bold", color: "#b91c1c" }}>{fmt(t.total)}</span>
+      </div>
+
+      <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 40, pageBreakInside: "avoid" }}>
+        <div style={{ width: 120, height: 120, borderRadius: "50%", border: "2px dashed #888", display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center", fontSize: 11, fontWeight: "bold", color: "#888", textTransform: "uppercase" }}>
+          Company<br />seal
+        </div>
+      </div>
     </div>
   );
 }
@@ -1585,6 +1757,7 @@ export default function NovaOps() {
   const [purchaseOrders, setPurchaseOrders] = useState([]);
   const [quotations, setQuotations] = useState([]);
   const [quotationMachines, setQuotationMachines] = useState(DEFAULT_QUOTATION_MACHINES);
+  const [timelineTags, setTimelineTags] = useState(DEFAULT_TIMELINE_TAGS);
   const [whatsappRecipients, setWhatsappRecipients] = useState([]);
   const [company, setCompany] = useState({ name: "NOVA", address: "", gstin: "" });
   const [printContent, setPrintContent] = useState(null);
@@ -1631,7 +1804,7 @@ export default function NovaOps() {
 
   useEffect(() => {
     (async () => {
-      const [inv, att, emp, fin, ord, pay, dd, co, pr, ld, as, pReg, pw, ldc, mr, po, wr, qt, qm] = await Promise.all([
+      const [inv, att, emp, fin, ord, pay, dd, co, pr, ld, as, pReg, pw, ldc, mr, po, wr, qt, qm, tt] = await Promise.all([
         loadList(KEYS.inventory),
         loadList(KEYS.attendance),
         loadList(KEYS.employees),
@@ -1651,6 +1824,7 @@ export default function NovaOps() {
         loadList(KEYS.whatsappRecipients),
         loadList(KEYS.quotations),
         loadList(KEYS.quotationMachines),
+        loadList(KEYS.quotationTimelineTags),
       ]);
       setInventory(inv);
       setAttendance(att);
@@ -1671,6 +1845,7 @@ export default function NovaOps() {
       setWhatsappRecipients(wr);
       setQuotations(qt);
       if (qm.length) setQuotationMachines(qm);
+      if (tt.length) setTimelineTags(tt);
       setLoading(false);
     })();
   }, []);
@@ -1730,6 +1905,9 @@ export default function NovaOps() {
   useEffect(() => {
     if (!loading) saveList(KEYS.quotationMachines, quotationMachines);
   }, [quotationMachines, loading]);
+  useEffect(() => {
+    if (!loading) saveList(KEYS.quotationTimelineTags, timelineTags);
+  }, [timelineTags, loading]);
   useEffect(() => {
     if (!loading) saveObj(KEYS.company, company);
   }, [company, loading]);
@@ -1926,7 +2104,8 @@ export default function NovaOps() {
             inventory={inventory}
             machines={quotationMachines}
             setMachines={setQuotationMachines}
-            orders={orders}
+            timelineTags={timelineTags}
+            setTimelineTags={setTimelineTags}
             employees={employees}
             company={company}
             setPrintContent={setPrintContent}
