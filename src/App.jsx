@@ -707,18 +707,21 @@ const blankQuotation = () => ({
   date: todayISO(),
   mockupNotes: "",
   ownership: "",
-  designCost: "",
+  designCost: "", // legacy single design cost — superseded by designCosts rows below
+  designCosts: [{ id: uid(), projectId: "", partId: "", cost: "" }], // { id, projectId (linked to Orders / Projects), partId, cost }
   materials: [], // { id, itemId, name, unit, qty, unitCost }
   mhr: [],       // { id, machineId, name, hours, rate }
   labour: [],    // { id, srcId?, employeeId, employeeName, hours, shiftType, cost, date }
   outsourcing: [{ id: uid(), text: "", cost: "" }],
-  partBilling: [{ id: uid(), partId: "", part: "", amount: "" }],
+  partBilling: [{ id: uid(), projectId: "", partId: "", part: "", amount: "" }],
   timeline: [], // { id, tagId, tag, from, to }
   terms: [{ id: uid(), text: "" }],
 });
 
 function quotationTotals(q) {
-  const design = Number(q.designCost || 0);
+  const design = q.designCosts && q.designCosts.length
+    ? q.designCosts.reduce((s, d) => s + Number(d.cost || 0), 0)
+    : Number(q.designCost || 0);
   const material = (q.materials || []).reduce((s, m) => s + Number(m.qty || 0) * Number(m.unitCost || 0), 0);
   const mhr = (q.mhr || []).reduce((s, m) => s + Number(m.hours || 0) * Number(m.rate || 0), 0);
   const labour = (q.labour || []).reduce((s, l) => s + Number(l.cost || 0), 0);
@@ -742,7 +745,7 @@ function QuotationSection({ number, title, subtitle, children }) {
   );
 }
 
-function QuotationTab({ quotations, setQuotations, inventory, machines, setMachines, timelineTags, setTimelineTags, employees, company, setPrintContent, setPrintTitle }) {
+function QuotationTab({ quotations, setQuotations, inventory, machines, setMachines, timelineTags, setTimelineTags, orders, employees, company, setPrintContent, setPrintTitle }) {
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [activeId, setActiveId] = useState(null);
@@ -775,6 +778,10 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
       ...row,
       outsourcing: row.outsourcing?.length ? row.outsourcing : b.outsourcing,
       partBilling: row.partBilling?.length ? row.partBilling : b.partBilling,
+      // Quotations saved before design cost became a table carry one lump sum — keep it as a first row.
+      designCosts: row.designCosts?.length
+        ? row.designCosts
+        : Number(row.designCost) ? [{ id: uid(), projectId: "", partId: "", cost: String(row.designCost) }] : b.designCosts,
       terms: row.terms?.length ? row.terms : b.terms,
     });
     setEditingId(row.id);
@@ -792,7 +799,7 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
     const v = form.projectId.trim().toLowerCase();
     if (!v) return "";
     return quotations.some((q) => q.id !== editingId && (q.projectId || "").trim().toLowerCase() === v)
-      ? "This Internal Project ID is already used by another quotation."
+      ? "This Internal Quotation ID is already used by another quotation."
       : "";
   }, [form.projectId, quotations, editingId]);
 
@@ -873,7 +880,20 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
 
   // ----- Repeatable boxes (outsourcing / part billing / terms) -----
   const updateRow = (key, id, patch) => setForm({ ...form, [key]: form[key].map((r) => (r.id === id ? { ...r, ...patch } : r)) });
-  const addRow = (key, blank) => setForm({ ...form, [key]: [...form[key], { id: uid(), ...blank }] });
+  // New rows in the Project-linked tables start on the same project as the row above.
+  const addRow = (key, blank) => {
+    const last = form[key][form[key].length - 1];
+    const inherit = "projectId" in blank && last ? { projectId: last.projectId || "" } : {};
+    setForm({ ...form, [key]: [...form[key], { id: uid(), ...blank, ...inherit }] });
+  };
+  const projectOptions = (current) => {
+    const names = orders.map((o) => o.name).filter(Boolean);
+    return current && !names.includes(current) ? [...names, current] : names; // keep a value whose order was since renamed/deleted
+  };
+  const projectLabel = (name) => {
+    const o = orders.find((x) => x.name === name);
+    return o && o.client ? `${name} — ${o.client}` : name;
+  };
   const removeRow = (key, id) => setForm({ ...form, [key]: form[key].length > 1 ? form[key].filter((r) => r.id !== id) : form[key] });
 
   // ----- Print / PDF -----
@@ -912,7 +932,7 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
       <Table
         emptyMsg="No quotations yet. Click “New Quotation” to start one."
         columns={[
-          { key: "projectId", label: "Internal Project ID", render: (r) => <span className="font-semibold">{r.projectId}</span> },
+          { key: "projectId", label: "Internal Quotation ID", render: (r) => <span className="font-semibold">{r.projectId}</span> },
           { key: "date", label: "Date", render: (r) => formatDateDMY(r.date) },
           { key: "design", label: "Design Cost", render: (r) => fmt(quotationTotals(r).design) },
           { key: "material", label: "Material Cost", render: (r) => fmt(quotationTotals(r).material) },
@@ -938,11 +958,11 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
       {open && (
         <Modal title={editingId ? "Edit Quotation" : "New Quotation"} onClose={() => setOpen(false)} wide>
           <div className="space-y-4">
-            {/* 1 — Internal Project ID */}
-            <QuotationSection number="1" title="Internal Project ID">
+            {/* 1 — Internal Quotation ID */}
+            <QuotationSection number="1" title="Internal Quotation ID">
               <div className="grid grid-cols-3 gap-3">
                 <div className="col-span-2">
-                  <Field label="Internal Project ID">
+                  <Field label="Internal Quotation ID">
                     <input
                       className={inputCls}
                       value={form.projectId}
@@ -1025,17 +1045,39 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
             {/* 3 — Costing */}
             <QuotationSection number="3" title="Costing" subtitle="Design cost + material cost (from Inventory) + machine hour running cost.">
               <div className="space-y-5">
-                {/* Design cost */}
+                {/* Design cost — one row per part, Project ID linked to Orders / Projects */}
                 <div>
-                  <Field label="Design Cost (₹) — 3D design done by the company">
-                    <input
-                      type="number"
-                      min="0"
-                      className={inputCls}
-                      value={form.designCost}
-                      onChange={(e) => setForm({ ...form, designCost: e.target.value })}
-                    />
-                  </Field>
+                  <h5 className="text-sm font-semibold text-neutral-700 mb-2">Design Cost — 3D design done by the company</h5>
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-12 gap-2 text-[11px] font-semibold text-neutral-500 uppercase px-1">
+                      <span className="col-span-5">Project ID</span>
+                      <span className="col-span-3">Part ID</span>
+                      <span className="col-span-3">Design Cost (₹)</span>
+                      <span className="col-span-1"></span>
+                    </div>
+                    {form.designCosts.map((d) => (
+                      <div key={d.id} className="grid grid-cols-12 gap-2 items-center">
+                        <select className={`${inputCls} col-span-5`} value={d.projectId || ""} onChange={(e) => updateRow("designCosts", d.id, { projectId: e.target.value })}>
+                          <option value="">— select project from Orders / Projects —</option>
+                          {projectOptions(d.projectId).map((n) => (<option key={n} value={n}>{projectLabel(n)}</option>))}
+                        </select>
+                        <input className={`${inputCls} col-span-3`} placeholder="Part ID" value={d.partId || ""} onChange={(e) => updateRow("designCosts", d.id, { partId: e.target.value })} />
+                        <input className={`${inputCls} col-span-3`} type="number" min="0" placeholder="₹ Design cost" value={d.cost || ""} onChange={(e) => updateRow("designCosts", d.id, { cost: e.target.value })} />
+                        <div className="col-span-1 flex justify-center">
+                          {form.designCosts.length > 1 && (
+                            <button onClick={() => removeRow("designCosts", d.id)} className="text-neutral-300 hover:text-red-600" title="Remove"><Trash2 size={15} /></button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                    <div className="flex justify-between items-center">
+                      <button onClick={() => addRow("designCosts", { projectId: "", partId: "", cost: "" })} className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:text-red-700">
+                        <Plus size={14} /> Add part
+                      </button>
+                      <div className="text-sm">Design cost total: <span className="font-bold">{fmt(totals.design)}</span></div>
+                    </div>
+                    {orders.length === 0 && <p className="text-[11px] text-neutral-400">No orders yet — add a project in Orders / Projects and it will appear in this dropdown.</p>}
+                  </div>
                 </div>
 
                 {/* Material cost */}
@@ -1363,7 +1405,7 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
             </QuotationSection>
 
             {/* 4 — Part-wise Billing Amount */}
-            <QuotationSection number="4" title="Part-wise Billing Amount" subtitle="Project ID, Part ID, Part Name and Amount — use + to add more parts.">
+            <QuotationSection number="4" title="Part-wise Billing Amount" subtitle="Project ID (from Orders / Projects), Part ID, Part Name and Amount — use + to add more parts.">
               <div className="space-y-2">
                 <div className="grid grid-cols-12 gap-2 text-[11px] font-semibold text-neutral-500 uppercase px-1">
                   <span className="col-span-3">Project ID</span>
@@ -1374,7 +1416,10 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                 </div>
                 {form.partBilling.map((p) => (
                   <div key={p.id} className="grid grid-cols-12 gap-2 items-center">
-                    <input className={`${inputCls} col-span-3 bg-neutral-50`} value={form.projectId} readOnly placeholder="Internal Project ID" title="Taken from the Internal Project ID above" />
+                    <select className={`${inputCls} col-span-3`} value={p.projectId || ""} onChange={(e) => updateRow("partBilling", p.id, { projectId: e.target.value })}>
+                      <option value="">— select project —</option>
+                      {projectOptions(p.projectId).map((n) => (<option key={n} value={n}>{projectLabel(n)}</option>))}
+                    </select>
                     <input className={`${inputCls} col-span-2`} placeholder="Part ID" value={p.partId || ""} onChange={(e) => updateRow("partBilling", p.id, { partId: e.target.value })} />
                     <input className={`${inputCls} col-span-4`} placeholder="Part name" value={p.part || ""} onChange={(e) => updateRow("partBilling", p.id, { part: e.target.value })} />
                     <input className={`${inputCls} col-span-2`} type="number" min="0" placeholder="₹ Amount" value={p.amount || ""} onChange={(e) => updateRow("partBilling", p.id, { amount: e.target.value })} />
@@ -1386,7 +1431,7 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                   </div>
                 ))}
                 <div className="flex justify-between items-center">
-                  <button onClick={() => addRow("partBilling", { partId: "", part: "", amount: "" })} className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:text-red-700">
+                  <button onClick={() => addRow("partBilling", { projectId: "", partId: "", part: "", amount: "" })} className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:text-red-700">
                     <Plus size={14} /> Add part
                   </button>
                   <div className="text-sm">Total billing amount: <span className="font-bold">{fmt(totals.billing)}</span></div>
@@ -1574,6 +1619,7 @@ function QuotationPrintLayout({ q, company, files }) {
   const outsourcing = (q.outsourcing || []).filter((o) => String(o.text || "").trim() || Number(o.cost));
   const parts = (q.partBilling || []).filter((p) => String(p.part || "").trim() || String(p.partId || "").trim() || Number(p.amount));
   const timeline = (q.timeline || []);
+  const designRows = q.designCosts && q.designCosts.length ? q.designCosts : [{ id: "legacy", projectId: "", partId: "", cost: q.designCost }];
   const terms = filled(q.terms, "text");
 
   return (
@@ -1586,7 +1632,7 @@ function QuotationPrintLayout({ q, company, files }) {
         </div>
         <div style={{ textAlign: "right" }}>
           <h2 style={{ fontSize: 18, margin: 0 }}>QUOTATION</h2>
-          <p style={{ fontSize: 12, margin: 0 }}>Internal Project ID: <strong>{q.projectId}</strong></p>
+          <p style={{ fontSize: 12, margin: 0 }}>Internal Quotation ID: <strong>{q.projectId}</strong></p>
           <p style={{ fontSize: 12, margin: 0 }}>Date: {formatDateDMY(q.date)}</p>
         </div>
       </div>
@@ -1600,9 +1646,14 @@ function QuotationPrintLayout({ q, company, files }) {
       {fileLine("Design files", files?.design)}
 
       <h3 style={h3}>Costing</h3>
+      <p style={{ fontSize: 12, fontWeight: "bold", margin: "4px 0 4px" }}>Design Cost (3D design)</p>
       <table style={tbl}>
+        <thead><tr><th style={th}>Project ID</th><th style={th}>Part ID</th><th style={thr}>Design Cost</th></tr></thead>
         <tbody>
-          <tr><td style={td}><strong>Design Cost</strong> (3D design)</td><td style={tdr}>{fmt(t.design)}</td></tr>
+          {designRows.map((d) => (
+            <tr key={d.id}><td style={td}>{d.projectId || "—"}</td><td style={td}>{d.partId || "—"}</td><td style={tdr}>{fmt(d.cost)}</td></tr>
+          ))}
+          <tr style={{ fontWeight: "bold" }}><td style={td} colSpan={2}>Design cost total</td><td style={tdr}>{fmt(t.design)}</td></tr>
         </tbody>
       </table>
 
@@ -1686,7 +1737,7 @@ function QuotationPrintLayout({ q, company, files }) {
             <thead><tr><th style={th}>Project ID</th><th style={th}>Part ID</th><th style={th}>Part Name</th><th style={thr}>Amount</th></tr></thead>
             <tbody>
               {parts.map((p) => (
-                <tr key={p.id}><td style={td}>{q.projectId}</td><td style={td}>{p.partId || "—"}</td><td style={td}>{p.part}</td><td style={tdr}>{fmt(p.amount)}</td></tr>
+                <tr key={p.id}><td style={td}>{p.projectId || "—"}</td><td style={td}>{p.partId || "—"}</td><td style={td}>{p.part}</td><td style={tdr}>{fmt(p.amount)}</td></tr>
               ))}
               <tr style={{ fontWeight: "bold" }}><td style={td} colSpan={3}>Total billing amount</td><td style={tdr}>{fmt(t.billing)}</td></tr>
             </tbody>
@@ -2106,6 +2157,7 @@ export default function NovaOps() {
             setMachines={setQuotationMachines}
             timelineTags={timelineTags}
             setTimelineTags={setTimelineTags}
+            orders={orders}
             employees={employees}
             company={company}
             setPrintContent={setPrintContent}
