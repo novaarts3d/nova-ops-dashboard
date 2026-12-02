@@ -715,6 +715,8 @@ const blankQuotation = () => ({
   outsourcing: [{ id: uid(), text: "", cost: "" }],
   partBilling: [{ id: uid(), projectId: "", partId: "", part: "", amount: "" }],
   timeline: [], // { id, tagId, tag, from, to }
+  signatoryCount: 1, // 1 = right · 2 = left + right · 3 = left + middle + right
+  signatories: [0, 1, 2].map(() => ({ employeeId: "", name: "", designation: "" })),
   terms: [{ id: uid(), text: "" }],
 });
 
@@ -802,6 +804,8 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
       ...row,
       outsourcing: row.outsourcing?.length ? row.outsourcing : b.outsourcing,
       partBilling: row.partBilling?.length ? row.partBilling : b.partBilling,
+      signatoryCount: row.signatoryCount || 1,
+      signatories: [0, 1, 2].map((i) => (row.signatories && row.signatories[i]) || b.signatories[i]),
       // Quotations saved before design cost became a table carry one lump sum — keep it as a first row.
       designCosts: row.designCosts?.length
         ? row.designCosts
@@ -888,6 +892,15 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
       labour: [...form.labour, { id: uid(), employeeId: emp.id, employeeName: emp.name, hours: labForm.hours, shiftType: labForm.shiftType, cost: labForm.cost, date: labForm.date }],
     });
     setLabForm({ employeeId: "", hours: "", shiftType: "GS", cost: "", date: todayISO() });
+  };
+
+  // ----- Approval signatures -----
+  const pickSignatory = (index, employeeId) => {
+    const emp = employees.find((e) => e.id === employeeId);
+    const next = form.signatories.map((x, i) =>
+      i === index ? (emp ? { employeeId: emp.id, name: emp.name, designation: emp.role || "" } : { employeeId: "", name: "", designation: "" }) : x
+    );
+    setForm({ ...form, signatories: next });
   };
 
   // ----- Timeline -----
@@ -1633,6 +1646,46 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
               </div>
             </div>
 
+            {/* Approval signatures — kept close below the seal */}
+            <div className="mt-8 border border-neutral-200 rounded-xl p-4 bg-white">
+              <div className="flex justify-between items-center flex-wrap gap-2 mb-4">
+                <div>
+                  <h4 className="font-bold text-neutral-900 text-sm">Approval Signatures</h4>
+                  <p className="text-[11px] text-neutral-400">Choose how many signatures the document needs, then pick each Authorised Signatory from Employees &amp; Salary.</p>
+                </div>
+                <div className="inline-flex rounded-lg border border-neutral-300 overflow-hidden">
+                  {[1, 2, 3].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => setForm({ ...form, signatoryCount: n })}
+                      className={`px-3 py-1.5 text-xs font-semibold transition ${form.signatoryCount === n ? "bg-red-600 text-white" : "bg-white text-neutral-600 hover:bg-neutral-50"}`}
+                    >
+                      {n} sign{n > 1 ? "s" : ""}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className={`flex ${form.signatoryCount === 1 ? "justify-end" : "justify-between"} gap-4`}>
+                {form.signatories.slice(0, form.signatoryCount).map((sg, i) => (
+                  <div key={i} className="w-56 text-center">
+                    <select className={`${inputCls} w-full text-xs`} value={sg.employeeId} onChange={(e) => pickSignatory(i, e.target.value)}>
+                      <option value="">— select Authorised Signatory —</option>
+                      {employees
+                        .filter((e) => e.workStatus === "Active" || e.id === sg.employeeId)
+                        .map((e) => (<option key={e.id} value={e.id}>{e.name}{e.role ? ` · ${e.role}` : ""}</option>))}
+                    </select>
+                    <div className="h-12" />
+                    <div className="border-t border-neutral-500 pt-1">
+                      <div className="text-sm font-bold text-neutral-800 min-h-[20px]">{sg.name}</div>
+                      <div className="text-xs text-neutral-500 min-h-[16px]">{sg.designation}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              {employees.length === 0 && <p className="text-[11px] text-neutral-400 mt-2">No employees added yet — add some in Employees &amp; Salary first.</p>}
+            </div>
+
             <div className="flex justify-end gap-2 items-center">
               <button
                 onClick={() => printQuotation({ ...form, projectId: form.projectId.trim() }, activeId)}
@@ -1668,6 +1721,8 @@ function QuotationPrintLayout({ q, company, files }) {
   const outsourcing = (q.outsourcing || []).filter((o) => String(o.text || "").trim() || Number(o.cost));
   const parts = (q.partBilling || []).filter((p) => String(p.part || "").trim() || String(p.partId || "").trim() || Number(p.amount));
   const timeline = (q.timeline || []);
+  const signCount = [1, 2, 3].includes(q.signatoryCount) ? q.signatoryCount : 1;
+  const signers = [0, 1, 2].slice(0, signCount).map((i) => (q.signatories && q.signatories[i]) || {});
   const designRows = q.designCosts && q.designCosts.length ? q.designCosts : [{ id: "legacy", projectId: "", partId: "", cost: q.designCost }];
   const terms = filled(q.terms, "text");
 
@@ -1822,9 +1877,24 @@ function QuotationPrintLayout({ q, company, files }) {
         <span style={{ fontSize: 20, fontWeight: "bold", color: "#b91c1c" }}>{fmt(t.total)}</span>
       </div>
 
-      <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 40, pageBreakInside: "avoid" }}>
-        <div style={{ width: 120, height: 120, borderRadius: "50%", border: "2px dashed #888", display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center", fontSize: 11, fontWeight: "bold", color: "#888", textTransform: "uppercase" }}>
-          Company<br />seal
+      <div style={{ pageBreakInside: "avoid" }}>
+        <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 40 }}>
+          <div style={{ width: 120, height: 120, borderRadius: "50%", border: "2px dashed #888", display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center", fontSize: 11, fontWeight: "bold", color: "#888", textTransform: "uppercase" }}>
+            Company<br />seal
+          </div>
+        </div>
+
+        {/* Approval signatures: 1 → right · 2 → left + right · 3 → left + middle + right */}
+        <div style={{ display: "flex", justifyContent: signCount === 1 ? "flex-end" : "space-between", marginTop: 16 }}>
+          {signers.map((sg, i) => (
+            <div key={i} style={{ width: 190, textAlign: "center" }}>
+              <div style={{ height: 48 }} />
+              <div style={{ borderTop: "1px solid #333", paddingTop: 4 }}>
+                <div style={{ fontSize: 12, fontWeight: "bold", minHeight: 16 }}>{sg.name || ""}</div>
+                <div style={{ fontSize: 11, color: "#555", minHeight: 14 }}>{sg.designation || ""}</div>
+              </div>
+            </div>
+          ))}
         </div>
       </div>
     </div>
