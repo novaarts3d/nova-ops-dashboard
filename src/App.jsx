@@ -2,7 +2,7 @@ import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from "re
 import * as XLSX from "xlsx";
 import {
   LayoutDashboard, Package, Users, CalendarCheck, Wallet, Briefcase,
-  CreditCard, Plus, Trash2, AlertTriangle, X, Loader2, Pencil, Truck, Printer, Receipt, ShieldCheck, Boxes, Search, Building2, Workflow, ArrowRight, ArrowLeft, FileSpreadsheet, ArrowUpDown, Lock, LogOut, ClipboardList, FileText, Upload, CheckCircle2, Download, MessageCircle
+  CreditCard, Plus, Trash2, AlertTriangle, X, Loader2, Pencil, Truck, Printer, Receipt, ShieldCheck, Boxes, Search, Building2, Workflow, ArrowRight, ArrowLeft, FileSpreadsheet, ArrowUpDown, Lock, LogOut, ClipboardList, FileText, Upload, CheckCircle2, Download, MessageCircle, CalendarDays, Mail, Send, Clock, XCircle, Info, Trophy
 } from "lucide-react";
 import { supabase } from "./supabaseClient.js";
 import { useAuth } from "./auth/AuthContext.jsx";
@@ -2360,6 +2360,7 @@ export default function NovaOps() {
             employees={employees}
             attendance={attendance}
             company={company}
+            isAdmin={isAdmin}
             setPrintContent={setPrintContent}
             setPrintTitle={setPrintTitle}
           />
@@ -6897,11 +6898,240 @@ function attendanceSummary(attendance, employeeName, month) {
   };
 }
 
-function PayrollTab({ slips, setSlips, employees, attendance, company, setPrintContent, setPrintTitle }) {
+// ---------- PAYROLL DASHBOARD ----------
+const PAYSLIP_DUE_DAY = 2; // payslips are due on the 2nd of the following month
+const prevMonthKey = () => {
+  const [y, m] = thisMonthKey().split("-").map(Number);
+  const d = new Date(y, m - 2, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+};
+const monthTitle = (key) => {
+  if (!key) return "";
+  const [y, m] = key.split("-").map(Number);
+  return new Date(y, m - 1, 1).toLocaleString("en-US", { month: "long", year: "numeric" });
+};
+const payslipDueDate = (key) => {
+  const [y, m] = key.split("-").map(Number);
+  const d = new Date(y, m, PAYSLIP_DUE_DAY); // month index m = following month
+  return d.toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+};
+
+function DashCard({ children, tint }) {
+  return (
+    <div className={`rounded-2xl border border-neutral-200 shadow-sm p-5 ${tint ? "bg-gradient-to-br from-red-50 via-white to-white" : "bg-white"}`}>
+      {children}
+    </div>
+  );
+}
+function IconTile({ icon: Icon, tone = "red" }) {
+  const tones = { red: "bg-red-100 text-red-600", green: "bg-emerald-100 text-emerald-600", blue: "bg-sky-100 text-sky-600", amber: "bg-amber-100 text-amber-600", violet: "bg-violet-100 text-violet-600" };
+  return <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${tones[tone]}`}><Icon size={18} /></div>;
+}
+function Stat({ icon, tone, label, value, sub }) {
+  return (
+    <div className="flex items-center gap-3 min-w-0">
+      <IconTile icon={icon} tone={tone} />
+      <div className="min-w-0">
+        <div className="text-[11px] text-neutral-500">{label}</div>
+        <div className="text-base font-bold text-neutral-900 truncate">{value}</div>
+        {sub && <div className="text-[10px] text-neutral-400">{sub}</div>}
+      </div>
+    </div>
+  );
+}
+
+function PayrollDashboard({ rows, month, setMonth, slips, setSlips, company, isAdmin, setPrintContent, setPrintTitle }) {
+  const [deliveryOpen, setDeliveryOpen] = useState(false);
+
+  const total = rows.length;
+  const generatedRows = rows.filter((r) => r.generated);
+  const generated = generatedRows.length;
+  const gross = rows.reduce((s, r) => s + r.gross, 0);
+  const deductions = rows.reduce((s, r) => s + r.deductions, 0);
+  const net = rows.reduce((s, r) => s + r.net, 0);
+  const pct = total ? Math.round((generated / total) * 100) : 0;
+  const paid = generatedRows.filter((r) => r.status === "Paid").length;
+  const approvalPending = generated - paid;
+
+  const emailOf = (r) => r.slip?.emailStatus || "Pending";
+  const sent = generatedRows.filter((r) => emailOf(r) === "Sent").length;
+  const failed = generatedRows.filter((r) => emailOf(r) === "Failed").length;
+  const pendingMail = generated - sent - failed;
+
+  const complete = total > 0 && generated === total && paid === total;
+  const status = complete ? "Completed" : generated === 0 ? "Not Started" : "In-Progress";
+  const statusTone = complete ? "bg-emerald-100 text-emerald-700" : generated === 0 ? "bg-neutral-100 text-neutral-600" : "bg-amber-100 text-amber-700";
+
+  const [y, m] = month.split("-").map(Number);
+  const dueDate = new Date(y, m, PAYSLIP_DUE_DAY);
+  const overdue = new Date() > dueDate && generated < total;
+  const health = complete ? { label: "Completed", cls: "bg-emerald-50 text-emerald-700" }
+    : overdue ? { label: "Behind Schedule", cls: "bg-red-50 text-red-700" }
+    : { label: "On Track", cls: "bg-emerald-50 text-emerald-700" };
+
+  const checklist = [
+    { label: "Attendance data fetched", done: total > 0 },
+    { label: "Payroll calculated", done: generated > 0 },
+    { label: "Payroll approved (all Paid)", done: total > 0 && paid === total },
+    { label: "Payslips generated", done: total > 0 && generated === total },
+    { label: "Payslips sent", done: generated > 0 && sent === generated },
+  ];
+
+  const setEmail = (slipId, value) => setSlips(slips.map((s) => (s.id === slipId ? { ...s, emailStatus: value } : s)));
+  const markAllSent = () => {
+    const ids = new Set(generatedRows.filter((r) => emailOf(r) === "Pending").map((r) => r.slip.id));
+    setSlips(slips.map((s) => (ids.has(s.id) ? { ...s, emailStatus: "Sent" } : s)));
+  };
+
+  const R = 46, C = 2 * Math.PI * R;
+
+  return (
+    <div className="space-y-5">
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <div className="flex items-center gap-3">
+          <div className="w-1.5 h-12 rounded-full bg-red-600" />
+          <div>
+            <div className="text-2xl font-black tracking-wide text-neutral-900">NOVA</div>
+            <div className="text-sm font-semibold text-neutral-700">Payroll Management</div>
+            <div className="text-xs text-neutral-400">Monthly payroll processing and employee payslips</div>
+          </div>
+        </div>
+        <div className="flex items-center gap-3">
+          <input type="month" className={inputCls} value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} />
+          {isAdmin && <span className="px-3 py-1 rounded-full bg-red-50 text-red-700 border border-red-200 text-xs font-bold">Admin View</span>}
+        </div>
+      </div>
+
+      <div className="grid lg:grid-cols-2 gap-4">
+        {/* Payroll amount splitup */}
+        <DashCard tint>
+          <div className="flex items-center justify-between mb-4">
+            <div className="font-bold text-neutral-900">{monthTitle(month)} Payroll – Payroll Amount Splitup</div>
+            <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${statusTone}`}>{status}</span>
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <Stat icon={Wallet} tone="red" label="Total Payout" value={fmt(net)} sub="Net across employees" />
+            <Stat icon={Briefcase} tone="blue" label="Gross Salary" value={fmt(gross)} />
+            <Stat icon={CreditCard} tone="amber" label="Total Deductions" value={fmt(deductions)} />
+            <Stat icon={CheckCircle2} tone="green" label="Net Payable" value={fmt(net)} />
+          </div>
+        </DashCard>
+
+        {/* Payroll summary */}
+        <DashCard>
+          <div className="font-bold text-neutral-900 mb-4">Payroll Summary</div>
+          <div className="grid grid-cols-2 gap-4">
+            <Stat icon={Users} tone="blue" label="Total Employees" value={total} />
+            <Stat icon={FileText} tone="green" label="Payroll Generated" value={`${generated} / ${total}`} sub={`${approvalPending} not yet marked Paid`} />
+          </div>
+          <div className="mt-4 h-2 rounded-full bg-neutral-100 overflow-hidden">
+            <div className="h-full bg-red-600 rounded-full transition-all" style={{ width: `${pct}%` }} />
+          </div>
+        </DashCard>
+
+        {/* Email delivery */}
+        <DashCard>
+          <div className="flex items-center justify-between mb-4">
+            <div className="font-bold text-neutral-900">Email Delivery</div>
+            <button
+              onClick={() => setDeliveryOpen(true)}
+              className="inline-flex items-center gap-1.5 bg-red-600 hover:bg-red-700 text-white text-xs font-semibold px-3 py-1.5 rounded-lg"
+            >
+              <Send size={13} /> Send Payslips
+            </button>
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <Stat icon={CalendarDays} tone="violet" label="Next Due Date" value={payslipDueDate(month)} />
+            <Stat icon={CheckCircle2} tone="green" label="Sent" value={sent} />
+            <Stat icon={Clock} tone="amber" label="Pending" value={pendingMail} />
+            <Stat icon={XCircle} tone="red" label="Failed" value={failed} />
+          </div>
+        </DashCard>
+
+        {/* Insights */}
+        <DashCard>
+          <div className="font-bold text-neutral-900 mb-4">Payroll Insights</div>
+          <div className="flex items-center gap-5 flex-wrap">
+            <div className="relative w-28 h-28 shrink-0">
+              <svg viewBox="0 0 110 110" className="w-28 h-28 -rotate-90">
+                <circle cx="55" cy="55" r={R} fill="none" stroke="#f1f1f1" strokeWidth="10" />
+                <circle cx="55" cy="55" r={R} fill="none" stroke="#dc2626" strokeWidth="10" strokeLinecap="round"
+                  strokeDasharray={C} strokeDashoffset={C * (1 - pct / 100)} />
+              </svg>
+              <div className="absolute inset-0 flex flex-col items-center justify-center">
+                <div className="text-xl font-black text-neutral-900">{pct}%</div>
+                <div className="text-[10px] text-neutral-500">Completed</div>
+              </div>
+            </div>
+            <ul className="space-y-1.5 text-xs flex-1 min-w-[160px]">
+              {checklist.map((c) => (
+                <li key={c.label} className="flex items-center gap-2">
+                  {c.done ? <CheckCircle2 size={14} className="text-emerald-600" /> : <Clock size={14} className="text-neutral-300" />}
+                  <span className={c.done ? "text-neutral-800" : "text-neutral-400"}>{c.label}</span>
+                </li>
+              ))}
+            </ul>
+            <div className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold ${health.cls}`}>
+              <Trophy size={15} /> {health.label}
+            </div>
+          </div>
+        </DashCard>
+      </div>
+
+      {deliveryOpen && (
+        <Modal title={`Payslip delivery – ${monthTitle(month)}`} onClose={() => setDeliveryOpen(false)}>
+          <div className="space-y-3">
+            <div className="flex items-start gap-2 bg-sky-50 border border-sky-200 rounded-lg p-3 text-xs text-sky-800">
+              <Info size={14} className="mt-0.5 shrink-0" />
+              <span>Download each payslip as PDF, send it to the employee, then mark it Sent / Failed here. The dashboard counts update automatically.</span>
+            </div>
+            {generated === 0 ? (
+              <div className="text-sm text-neutral-500 py-6 text-center">No payslips generated for this month yet.</div>
+            ) : (
+              <div className="border border-neutral-200 rounded-lg divide-y divide-neutral-100 max-h-80 overflow-auto">
+                {generatedRows.map((r) => (
+                  <div key={r.slip.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-neutral-800 truncate">{r.emp.name}</div>
+                      <div className="text-[11px] text-neutral-400">Net {fmt(r.net)}</div>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <button
+                        onClick={() => { setPrintTitle(`Salary-Slip-${r.emp.name}-${month}`); setPrintContent(<SalarySlipPrintLayout slip={r.slip} employee={r.emp} company={company} />); }}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:text-red-700"
+                      >
+                        <Printer size={13} /> PDF
+                      </button>
+                      <select className={inputCls + " !w-28"} value={emailOf(r)} onChange={(e) => setEmail(r.slip.id, e.target.value)}>
+                        <option>Pending</option>
+                        <option>Sent</option>
+                        <option>Failed</option>
+                      </select>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="flex justify-end">
+              <button onClick={markAllSent} disabled={pendingMail === 0}
+                className="inline-flex items-center gap-1.5 bg-red-600 disabled:bg-neutral-300 hover:bg-red-700 text-white text-xs font-semibold px-3 py-2 rounded-lg">
+                <Mail size={13} /> Mark all pending as Sent
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+function PayrollTab({ slips, setSlips, employees, attendance, company, isAdmin, setPrintContent, setPrintTitle }) {
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(blankSlip());
   const [overviewMonth, setOverviewMonth] = useState(thisMonthKey());
+  const [payTab, setPayTab] = useState("dashboard");
+  const [dashMonth, setDashMonth] = useState(prevMonthKey());
 
   const selectedEmployee = employees.find((e) => e.id === form.employeeRowId);
   const att = selectedEmployee ? attendanceSummary(attendance, selectedEmployee.name, form.month) : null;
@@ -6973,9 +7203,9 @@ function PayrollTab({ slips, setSlips, employees, attendance, company, setPrintC
 
   // Merged view: every current employee, for the selected month, combining
   // live Employee master data + live Attendance with any saved slip.
-  const overviewRows = employees.map((emp) => {
-    const savedSlip = slips.find((s) => s.employeeRowId === emp.id && s.month === overviewMonth);
-    const att = attendanceSummary(attendance, emp.name, overviewMonth);
+  const rowsFor = (month, list = employees) => list.map((emp) => {
+    const savedSlip = slips.find((s) => s.employeeRowId === emp.id && s.month === month);
+    const att = attendanceSummary(attendance, emp.name, month);
     if (savedSlip) {
       const t = totalOf(savedSlip);
       return { emp, att, slip: savedSlip, gross: t.g, deductions: t.d, net: t.net, status: savedSlip.salaryStatus, generated: true };
@@ -6984,9 +7214,27 @@ function PayrollTab({ slips, setSlips, employees, attendance, company, setPrintC
     const deductions = Number(emp.pfContribution || 0) + Number(emp.esiContribution || 0);
     return { emp, att, slip: null, gross, deductions, net: gross - deductions, status: "Not generated", generated: false };
   });
+  const overviewRows = rowsFor(overviewMonth);
+  const dashEmployees = employees.filter((e) => e.workStatus === "Active" || slips.some((s) => s.employeeRowId === e.id && s.month === dashMonth));
+  const dashRows = rowsFor(dashMonth, dashEmployees);
 
   return (
     <div className="space-y-4">
+      <div className="flex gap-2 border-b border-neutral-200 pb-3">
+        {[["dashboard", "Dashboard"], ["slips", "Salary Slips"]].map(([id, label]) => (
+          <button key={id} onClick={() => setPayTab(id)}
+            className={`px-4 py-1.5 rounded-full text-sm font-semibold transition ${payTab === id ? "bg-red-600 text-white" : "bg-neutral-100 text-neutral-600 hover:bg-neutral-200"}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {payTab === "dashboard" && (
+        <PayrollDashboard rows={dashRows} month={dashMonth} setMonth={setDashMonth} slips={slips} setSlips={setSlips}
+          company={company} isAdmin={isAdmin} setPrintContent={setPrintContent} setPrintTitle={setPrintTitle} />
+      )}
+
+      {payTab === "slips" && (<>
       <div className="flex justify-between items-center flex-wrap gap-3">
         <div>
           <h2 className="font-bold text-lg text-neutral-900">Payroll</h2>
@@ -7070,6 +7318,7 @@ function PayrollTab({ slips, setSlips, employees, attendance, company, setPrintC
         onDelete={(id) => setSlips(slips.filter((s) => s.id !== id))}
         onEdit={openEdit}
       />
+      </>)}
 
       {open && (
         <Modal title={editingId ? "Edit salary slip" : "New salary slip"} onClose={() => setOpen(false)}>
