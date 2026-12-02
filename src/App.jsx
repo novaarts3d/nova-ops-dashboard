@@ -29,6 +29,7 @@ const KEYS = {
   quotations: "nova-quotations",
   quotationMachines: "nova-quotation-machines",
   quotationTimelineTags: "nova-quotation-timeline-tags",
+  employeeMasters: "nova-employee-masters",
 };
 
 // Persistence: Supabase Postgres (table `app_storage`, one row per key) — real
@@ -669,7 +670,6 @@ const ALL_TABS = [
   { id: "inventory", label: "Inventory", icon: Package },
   { id: "assets", label: "Asset Management", icon: Boxes },
   { id: "attendance", label: "Attendance", icon: CalendarCheck },
-  { id: "employees", label: "Employees & Salary", icon: Users },
   { id: "capex", label: "CapEx", icon: Wallet },
   { id: "opex", label: "OpEx", icon: Wallet },
   { id: "quotation", label: "Quotation", icon: FileText },
@@ -679,6 +679,7 @@ const ALL_TABS = [
   { id: "purchaseOrders", label: "Purchase Orders", icon: ClipboardList },
   { id: "clientPayments", label: "Client Payments", icon: CreditCard },
   { id: "vendorPayments", label: "Vendor Payments", icon: CreditCard },
+  { id: "employees", label: "Employee Master Data", icon: Users },
   { id: "payroll", label: "Payroll", icon: Receipt },
   { id: "delivery", label: "Delivery Documents", icon: Truck },
   { id: "partyReg", label: "Client / Vendor Registration", icon: Building2 },
@@ -871,7 +872,7 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
     setNewMachine({ name: "", rate: "" });
   };
 
-  // ----- Labour (pulled from the Employees & Salary tab) -----
+  // ----- Labour (pulled from the Employee Master Data tab) -----
   // Hourly rate = monthly salary ÷ 30 days ÷ 8 hours — the same ÷30 per-day
   // convention Payroll uses. The cost auto-fills from hours but stays editable.
   const hourlyRateOf = (emp) => (emp ? Number(emp.salary || 0) / 30 / 8 : 0);
@@ -1337,9 +1338,9 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                   <div className="text-right text-sm mt-1">MHR total: <span className="font-bold">{fmt(totals.mhr)}</span></div>
                 </div>
 
-                {/* Labour — from Employees & Salary */}
+                {/* Labour — from Employee Master Data */}
                 <div className="border-t border-neutral-100 pt-3">
-                  <h5 className="text-sm font-semibold text-neutral-700 mb-2">Labour Costs — from Employees &amp; Salary</h5>
+                  <h5 className="text-sm font-semibold text-neutral-700 mb-2">Labour Costs — from Employee Master Data</h5>
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-3">
                     <div className="bg-neutral-50 border border-neutral-200 rounded-lg p-2.5"><div className="text-[10px] font-semibold text-neutral-400 uppercase">GS Hours</div><div className="text-sm font-bold text-neutral-800">{labGs.hours}</div></div>
                     <div className="bg-neutral-50 border border-neutral-200 rounded-lg p-2.5"><div className="text-[10px] font-semibold text-neutral-400 uppercase">GS Cost</div><div className="text-sm font-bold text-neutral-800">{fmt(labGs.cost)}</div></div>
@@ -1399,9 +1400,9 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                   {labEmp ? (
                     <p className="text-[11px] text-neutral-400 mt-1.5">{labEmp.name}: monthly salary {fmt(labEmp.salary)} → {fmt(hourlyRateOf(labEmp))}/hour (salary ÷ 30 days ÷ 8 hrs). Cost fills in from the hours — you can still edit it.</p>
                   ) : (
-                    <p className="text-[11px] text-neutral-400 mt-1.5">Pick an employee — the cost is worked out from the monthly salary in Employees &amp; Salary.</p>
+                    <p className="text-[11px] text-neutral-400 mt-1.5">Pick an employee — the cost is worked out from the monthly salary in Employee Master Data.</p>
                   )}
-                  {employees.length === 0 && <p className="text-[11px] text-neutral-400 mt-1">No employees added yet — add some in Employees &amp; Salary first.</p>}
+                  {employees.length === 0 && <p className="text-[11px] text-neutral-400 mt-1">No employees added yet — add some in Employee Master Data first.</p>}
                   <div className="text-right text-sm mt-1">Labour total: <span className="font-bold">{fmt(totals.labour)}</span></div>
                 </div>
 
@@ -1651,7 +1652,7 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
               <div className="flex justify-between items-center flex-wrap gap-2 mb-4">
                 <div>
                   <h4 className="font-bold text-neutral-900 text-sm">Approval Signatures</h4>
-                  <p className="text-[11px] text-neutral-400">Choose how many signatures the document needs, then pick each Authorised Signatory from Employees &amp; Salary.</p>
+                  <p className="text-[11px] text-neutral-400">Choose how many signatures the document needs, then pick each Authorised Signatory from Employee Master Data.</p>
                 </div>
                 <div className="inline-flex rounded-lg border border-neutral-300 overflow-hidden">
                   {[1, 2, 3].map((n) => (
@@ -1683,7 +1684,7 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                   </div>
                 ))}
               </div>
-              {employees.length === 0 && <p className="text-[11px] text-neutral-400 mt-2">No employees added yet — add some in Employees &amp; Salary first.</p>}
+              {employees.length === 0 && <p className="text-[11px] text-neutral-400 mt-2">No employees added yet — add some in Employee Master Data first.</p>}
             </div>
 
             <div className="flex justify-end gap-2 items-center">
@@ -1929,6 +1930,7 @@ export default function NovaOps() {
   const [quotationMachines, setQuotationMachines] = useState(DEFAULT_QUOTATION_MACHINES);
   const [timelineTags, setTimelineTags] = useState(DEFAULT_TIMELINE_TAGS);
   const [whatsappRecipients, setWhatsappRecipients] = useState([]);
+  const [employeeMasters, setEmployeeMasters] = useState(DEFAULT_EMPLOYEE_MASTERS);
   const [company, setCompany] = useState({ name: "NOVA", address: "", gstin: "" });
   const [printContent, setPrintContent] = useState(null);
   const [printTitle, setPrintTitle] = useState("nova-document");
@@ -2014,6 +2016,7 @@ export default function NovaOps() {
       setPurchaseOrders(po);
       setWhatsappRecipients(wr);
       setQuotations(qt);
+      setEmployeeMasters({ ...DEFAULT_EMPLOYEE_MASTERS, ...(await loadObj(KEYS.employeeMasters, {})) });
       if (qm.length) setQuotationMachines(qm);
       if (tt.length) setTimelineTags(tt);
       setLoading(false);
@@ -2081,6 +2084,9 @@ export default function NovaOps() {
   useEffect(() => {
     if (!loading) saveObj(KEYS.company, company);
   }, [company, loading]);
+  useEffect(() => {
+    if (!loading) saveObj(KEYS.employeeMasters, employeeMasters);
+  }, [employeeMasters, loading]);
 
   const tabs = ALL_TABS;
 
@@ -2238,6 +2244,8 @@ export default function NovaOps() {
           <EmployeesTab
             employees={employees}
             setEmployees={setEmployees}
+            masters={employeeMasters}
+            setMasters={setEmployeeMasters}
             company={company}
             setPrintContent={setPrintContent}
             setPrintTitle={setPrintTitle}
@@ -3755,7 +3763,7 @@ function AttendanceTab({ records, setRecords, employees, company, setPrintConten
 
       {employees.length === 0 ? (
         <div className="text-center text-neutral-400 text-sm py-14 border border-dashed border-neutral-200 rounded-xl">
-          Add employees first (Employees & Salary tab) to start marking attendance.
+          Add employees first (Employee Master Data tab) to start marking attendance.
         </div>
       ) : (
         <div className="border border-neutral-200 rounded-xl divide-y divide-neutral-100 bg-white">
@@ -3940,22 +3948,129 @@ function AttendanceTab({ records, setRecords, employees, company, setPrintConten
   );
 }
 
+// ---------- EMPLOYEE MASTER DATA ----------
+const INDIAN_STATES = [
+  "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh", "Goa", "Gujarat", "Haryana",
+  "Himachal Pradesh", "Jharkhand", "Karnataka", "Kerala", "Madhya Pradesh", "Maharashtra", "Manipur",
+  "Meghalaya", "Mizoram", "Nagaland", "Odisha", "Punjab", "Rajasthan", "Sikkim", "Tamil Nadu", "Telangana",
+  "Tripura", "Uttar Pradesh", "Uttarakhand", "West Bengal",
+  "Andaman and Nicobar Islands", "Chandigarh", "Dadra and Nagar Haveli and Daman and Diu", "Delhi",
+  "Jammu and Kashmir", "Ladakh", "Lakshadweep", "Puducherry",
+];
+// Dropdown lists the "Manage" buttons edit. Stored under one key so new lists can be added later.
+const DEFAULT_EMPLOYEE_MASTERS = {
+  roles: [],
+  departments: [],
+  workStatuses: ["Active", "On Leave", "Resigned"],
+  bloodGroups: ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"],
+  uploadTypes: [
+    { id: "up-aadhaar", name: "Aadhaar Card" },
+    { id: "up-pan", name: "PAN Card" },
+    { id: "up-passbook", name: "Bank Passbook" },
+  ],
+};
+const PROTECTED_WORK_STATUS = "Active"; // payroll & dropdowns elsewhere rely on this exact value
+const isEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+
+function ManageListModal({ title, items, onChange, protectedItem, nameOf = (x) => x, make = (name) => name }) {
+  const [text, setText] = useState("");
+  const add = () => {
+    const name = text.trim();
+    if (!name) return;
+    if (items.some((x) => nameOf(x).toLowerCase() === name.toLowerCase())) { setText(""); return; }
+    onChange([...items, make(name)]);
+    setText("");
+  };
+  return (
+    <Modal title={title} onClose={() => onChange(items, true)}>
+      <div className="space-y-2">
+        {items.length === 0 && <p className="text-xs text-neutral-400">Nothing added yet — add your first entry below.</p>}
+        {items.map((x, i) => (
+          <div key={i} className="flex items-center justify-between bg-neutral-50 border border-neutral-200 rounded-lg px-3 py-2 text-sm">
+            <span>{nameOf(x)}</span>
+            {nameOf(x) === protectedItem ? (
+              <span className="text-[10px] text-neutral-400">default</span>
+            ) : (
+              <button
+                onClick={() => { if (window.confirm(`Remove "${nameOf(x)}" from the list? Employees already using it keep their value.`)) onChange(items.filter((_, j) => j !== i)); }}
+                className="text-neutral-300 hover:text-red-600"
+              >
+                <Trash2 size={14} />
+              </button>
+            )}
+          </div>
+        ))}
+        <div className="flex gap-2 border-t border-neutral-100 pt-3">
+          <input
+            className={`${inputCls} flex-1`}
+            placeholder="Add new entry"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") add(); }}
+          />
+          <AddButton onClick={add} text="Add" />
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function MasterSelect({ label, value, onChange, options, onManage }) {
+  const list = value && !options.includes(value) ? [value, ...options] : options;
+  return (
+    <Field label={label}>
+      <div className="flex gap-2">
+        <select className={`${inputCls} flex-1`} value={value} onChange={(e) => onChange(e.target.value)}>
+          <option value="">— select —</option>
+          {list.map((o) => <option key={o} value={o}>{o}</option>)}
+        </select>
+        <button type="button" onClick={onManage} className="text-xs font-semibold text-red-600 hover:text-red-700 border border-red-200 rounded-lg px-2.5 whitespace-nowrap">
+          Manage
+        </button>
+      </div>
+    </Field>
+  );
+}
+
+function EmpSection({ n, title, children }) {
+  return (
+    <div className="col-span-2 border-t border-neutral-100 pt-4 mt-1">
+      <div className="flex items-center gap-2 mb-3">
+        <span className="w-6 h-6 rounded-full bg-red-600 text-white text-xs font-bold flex items-center justify-center">{n}</span>
+        <span className="text-sm font-bold text-neutral-800">{title}</span>
+      </div>
+      <div className="grid grid-cols-2 gap-3">{children}</div>
+    </div>
+  );
+}
+
 // ---------- EMPLOYEES ----------
 const BLANK_EMPLOYEE = {
-  name: "", employeeId: "", role: "", department: "", contact: "", workStatus: "Active", joiningDate: "", salary: "",
-  bankName: "", accountNumber: "", ifsc: "",
+  name: "", employeeId: "", role: "", department: "", contact: "", altContact: "", email: "", workStatus: "Active", joiningDate: "", dob: "", bloodGroup: "", salary: "",
+  addressLine1: "", addressLine2: "", town: "", pincode: "", city: "", state: "",
+  fatherName: "", motherName: "", maritalStatus: "", emergencyName: "", emergencyContact: "",
+  bankName: "", accountName: "", accountNumber: "", ifsc: "",
   pfNumber: "", pfContribution: "", esiNumber: "", esiContribution: "",
   pan: "", aadhaar: "",
 };
 
-function EmployeesTab({ employees, setEmployees, company, setPrintContent, setPrintTitle }) {
+function EmployeesTab({ employees, setEmployees, masters, setMasters, company, setPrintContent, setPrintTitle }) {
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(BLANK_EMPLOYEE);
   const [idError, setIdError] = useState("");
+  const [formError, setFormError] = useState("");
+  const [draftId, setDraftId] = useState(uid());
+  const [manage, setManage] = useState(null); // which master list is being edited
 
-  const openAdd = () => { setForm(BLANK_EMPLOYEE); setEditingId(null); setIdError(""); setOpen(true); };
-  const openEdit = (row) => { setForm({ ...BLANK_EMPLOYEE, ...row }); setEditingId(row.id); setIdError(""); setOpen(true); };
+  const m = { ...DEFAULT_EMPLOYEE_MASTERS, ...(masters || {}) };
+  const setList = (key) => (items) => setMasters({ ...m, [key]: items });
+  // Roles / departments already typed on existing employees are offered in the dropdown too.
+  const withExisting = (list, field) => [...list, ...employees.map((e) => e[field]).filter((v) => v && !list.includes(v))]
+    .filter((v, i, a) => a.indexOf(v) === i);
+
+  const openAdd = () => { setForm(BLANK_EMPLOYEE); setEditingId(null); setIdError(""); setFormError(""); setDraftId(uid()); setOpen(true); };
+  const openEdit = (row) => { setForm({ ...BLANK_EMPLOYEE, ...row }); setEditingId(row.id); setIdError(""); setFormError(""); setOpen(true); };
 
   const save = () => {
     if (!form.name) return;
@@ -3970,10 +4085,13 @@ function EmployeesTab({ employees, setEmployees, company, setPrintContent, setPr
       }
     }
     setIdError("");
+    if (form.email && !isEmail(form.email.trim())) { setFormError("Please enter a valid Mail ID (e.g. name@company.com)."); return; }
+    if (form.pincode && form.pincode.length !== 6) { setFormError("Pincode must be exactly 6 digits."); return; }
+    setFormError("");
     if (editingId) {
       setEmployees(employees.map((e) => (e.id === editingId ? { ...e, ...form, id: editingId } : e)));
     } else {
-      setEmployees([...employees, { id: uid(), ...form }]);
+      setEmployees([...employees, { id: draftId, ...form }]);
     }
     setForm(BLANK_EMPLOYEE);
     setEditingId(null);
@@ -3991,7 +4109,7 @@ function EmployeesTab({ employees, setEmployees, company, setPrintContent, setPr
     <div className="space-y-4">
       <div className="flex justify-between items-center">
         <div>
-          <h2 className="font-bold text-lg text-neutral-900">Employees & Salary</h2>
+          <h2 className="font-bold text-lg text-neutral-900">Employee Master Data</h2>
           <p className="text-xs text-neutral-400 mt-0.5">
             Monthly payroll: {fmt(totalSalary)} · PF: {fmt(totalPF)} · ESI: {fmt(totalESI)}
           </p>
@@ -4014,6 +4132,8 @@ function EmployeesTab({ employees, setEmployees, company, setPrintContent, setPr
           { key: "role", label: "Role" },
           { key: "department", label: "Department" },
           { key: "workStatus", label: "Status", render: (r) => <Pill tone={r.workStatus === "Active" ? "green" : r.workStatus === "Resigned" ? "red" : "amber"}>{r.workStatus}</Pill> },
+          { key: "contact", label: "Contact" },
+          { key: "email", label: "Mail ID" },
           { key: "joiningDate", label: "Joined" },
           { key: "salary", label: "Monthly salary", render: (r) => fmt(r.salary) },
           { key: "pfNumber", label: "PF no." },
@@ -4024,122 +4144,185 @@ function EmployeesTab({ employees, setEmployees, company, setPrintContent, setPr
         onEdit={openEdit}
       />
       {open && (
-        <Modal title={editingId ? "Edit employee" : "Add employee"} onClose={() => setOpen(false)}>
+        <Modal title={editingId ? "Edit employee" : "Add employee"} onClose={() => setOpen(false)} wide>
           <div className="grid grid-cols-2 gap-3">
-            <Field label="Full name">
-              <input className={inputCls} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-            </Field>
-            <Field label="Employee ID">
-              <input
-                className={inputCls}
-                value={form.employeeId}
-                onChange={(e) => { setForm({ ...form, employeeId: e.target.value }); setIdError(""); }}
-              />
-              {idError && <span className="text-xs text-red-600">{idError}</span>}
-            </Field>
-            <Field label="Role / designation">
-              <input className={inputCls} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} />
-            </Field>
-            <Field label="Department">
-              <input className={inputCls} value={form.department} onChange={(e) => setForm({ ...form, department: e.target.value })} />
-            </Field>
-            <Field label="Work status">
-              <select className={inputCls} value={form.workStatus} onChange={(e) => setForm({ ...form, workStatus: e.target.value })}>
-                <option>Active</option>
-                <option>On Leave</option>
-                <option>Resigned</option>
-              </select>
-            </Field>
-            <Field label="Contact">
-              <input
-                className={inputCls}
-                value={form.contact}
-                maxLength={10}
-                placeholder="10-digit mobile number"
-                onChange={(e) => setForm({ ...form, contact: formatPhone10(e.target.value) })}
-              />
-              {form.contact && form.contact.length !== 10 && (
-                <span className="text-[11px] text-red-600">Contact number must be exactly 10 digits.</span>
-              )}
-            </Field>
-            <Field label="Joining date">
-              <input
-                type="date"
-                className={inputCls}
-                min="1980-01-01"
-                max="2099-12-31"
-                value={form.joiningDate}
-                onChange={(e) => setForm({ ...form, joiningDate: sanitizeDateInput(e.target.value, form.joiningDate) })}
-              />
-            </Field>
-            <Field label="Monthly salary (₹)">
-              <input
-                type="text"
-                inputMode="numeric"
-                className={inputCls}
-                value={form.salary}
-                placeholder="Up to 6 digits, e.g. 50000"
-                onChange={(e) => setForm({ ...form, salary: formatSalary(e.target.value) })}
-              />
-            </Field>
+            <EmpSection n="1" title="Employee Official Details">
+              <Field label="Employee name">
+                <input className={inputCls} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+              </Field>
+              <Field label="Employee ID">
+                <input className={inputCls} value={form.employeeId} onChange={(e) => { setForm({ ...form, employeeId: e.target.value }); setIdError(""); }} />
+                {idError && <span className="text-xs text-red-600">{idError}</span>}
+              </Field>
+              <MasterSelect label="Role / designation" value={form.role} onChange={(v) => setForm({ ...form, role: v })} options={withExisting(m.roles, "role")} onManage={() => setManage("roles")} />
+              <MasterSelect label="Department" value={form.department} onChange={(v) => setForm({ ...form, department: v })} options={withExisting(m.departments, "department")} onManage={() => setManage("departments")} />
+              <MasterSelect label="Work status" value={form.workStatus} onChange={(v) => setForm({ ...form, workStatus: v })} options={m.workStatuses} onManage={() => setManage("workStatuses")} />
+              <Field label="Primary contact">
+                <input className={inputCls} value={form.contact} maxLength={10} placeholder="10-digit mobile number"
+                  onChange={(e) => setForm({ ...form, contact: formatPhone10(e.target.value) })} />
+                {form.contact && form.contact.length !== 10 && <span className="text-[11px] text-red-600">Contact number must be exactly 10 digits.</span>}
+              </Field>
+              <Field label="Alternate contact">
+                <input className={inputCls} value={form.altContact} maxLength={10} placeholder="10-digit mobile number"
+                  onChange={(e) => setForm({ ...form, altContact: formatPhone10(e.target.value) })} />
+                {form.altContact && form.altContact.length !== 10 && <span className="text-[11px] text-red-600">Contact number must be exactly 10 digits.</span>}
+              </Field>
+              <Field label="Mail ID">
+                <input type="email" className={inputCls} value={form.email} placeholder="name@company.com"
+                  onChange={(e) => setForm({ ...form, email: e.target.value.trim() })} />
+                {form.email && !isEmail(form.email) && <span className="text-[11px] text-red-600">Enter a valid email address.</span>}
+              </Field>
+              <Field label="Joining date">
+                <input type="date" className={inputCls} min="1980-01-01" max="2099-12-31" value={form.joiningDate}
+                  onChange={(e) => setForm({ ...form, joiningDate: sanitizeDateInput(e.target.value, form.joiningDate) })} />
+              </Field>
+              <Field label="Date of birth">
+                <input type="date" className={inputCls} min="1940-01-01" max={todayISO()} value={form.dob}
+                  onChange={(e) => setForm({ ...form, dob: sanitizeDateInput(e.target.value, form.dob) })} />
+              </Field>
+              <MasterSelect label="Blood group" value={form.bloodGroup} onChange={(v) => setForm({ ...form, bloodGroup: v })} options={m.bloodGroups} onManage={() => setManage("bloodGroups")} />
+              <Field label="Monthly salary (₹)">
+                <input type="text" inputMode="numeric" className={inputCls} value={form.salary} placeholder="Up to 6 digits, e.g. 50000"
+                  onChange={(e) => setForm({ ...form, salary: formatSalary(e.target.value) })} />
+              </Field>
+            </EmpSection>
 
-            <div className="col-span-2 border-t border-neutral-100 pt-3 text-sm font-semibold text-neutral-700">Bank details</div>
-            <Field label="Bank name">
-              <input className={inputCls} value={form.bankName} onChange={(e) => setForm({ ...form, bankName: e.target.value })} />
-            </Field>
-            <Field label="Account number">
-              <input
-                className={inputCls}
-                inputMode="numeric"
-                value={form.accountNumber}
-                onChange={(e) => setForm({ ...form, accountNumber: formatAccountNumber(e.target.value) })}
-              />
-              <span className="text-[11px] text-neutral-400">Numbers only.</span>
-            </Field>
-            <Field label="IFSC code">
-              <input className={inputCls} value={form.ifsc} onChange={(e) => setForm({ ...form, ifsc: e.target.value })} />
-            </Field>
+            <EmpSection n="2" title="Employee Personal Details">
+              <div className="col-span-2 text-xs font-semibold text-neutral-500 -mb-1">Residential address</div>
+              <div className="col-span-2">
+                <Field label="Address line 1">
+                  <input className={inputCls} value={form.addressLine1} onChange={(e) => setForm({ ...form, addressLine1: e.target.value })} />
+                </Field>
+              </div>
+              <div className="col-span-2">
+                <Field label="Address line 2">
+                  <input className={inputCls} value={form.addressLine2} onChange={(e) => setForm({ ...form, addressLine2: e.target.value })} />
+                </Field>
+              </div>
+              <Field label="Town">
+                <input className={inputCls} value={form.town} onChange={(e) => setForm({ ...form, town: e.target.value })} />
+              </Field>
+              <Field label="Pincode">
+                <input className={inputCls} inputMode="numeric" maxLength={6} placeholder="6-digit pincode" value={form.pincode}
+                  onChange={(e) => setForm({ ...form, pincode: e.target.value.replace(/\D/g, "").slice(0, 6) })} />
+                {form.pincode && form.pincode.length !== 6 && <span className="text-[11px] text-red-600">Pincode must be exactly 6 digits.</span>}
+              </Field>
+              <Field label="City">
+                <input className={inputCls} value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
+              </Field>
+              <Field label="State">
+                <select className={inputCls} value={form.state} onChange={(e) => setForm({ ...form, state: e.target.value })}>
+                  <option value="">— select state —</option>
+                  {INDIAN_STATES.map((st) => <option key={st} value={st}>{st}</option>)}
+                </select>
+              </Field>
+              <Field label="Father's name">
+                <input className={inputCls} value={form.fatherName} onChange={(e) => setForm({ ...form, fatherName: e.target.value })} />
+              </Field>
+              <Field label="Mother's name">
+                <input className={inputCls} value={form.motherName} onChange={(e) => setForm({ ...form, motherName: e.target.value })} />
+              </Field>
+              <Field label="Marital status">
+                <select className={inputCls} value={form.maritalStatus} onChange={(e) => setForm({ ...form, maritalStatus: e.target.value })}>
+                  <option value="">— select —</option>
+                  <option>Single</option>
+                  <option>Married</option>
+                </select>
+              </Field>
+              <div />
+              <Field label="Emergency contact name">
+                <input className={inputCls} value={form.emergencyName} onChange={(e) => setForm({ ...form, emergencyName: e.target.value })} />
+              </Field>
+              <Field label="Emergency contact number">
+                <input className={inputCls} value={form.emergencyContact} maxLength={10} placeholder="10-digit mobile number"
+                  onChange={(e) => setForm({ ...form, emergencyContact: formatPhone10(e.target.value) })} />
+                {form.emergencyContact && form.emergencyContact.length !== 10 && <span className="text-[11px] text-red-600">Contact number must be exactly 10 digits.</span>}
+              </Field>
+            </EmpSection>
 
-            <div className="col-span-2 border-t border-neutral-100 pt-3 text-sm font-semibold text-neutral-700">Statutory details</div>
-            <Field label="PF number (UAN)">
-              <input className={inputCls} value={form.pfNumber} onChange={(e) => setForm({ ...form, pfNumber: e.target.value })} />
-            </Field>
-            <Field label="PF contribution (₹/month)">
-              <input type="number" className={inputCls} value={form.pfContribution} onChange={(e) => setForm({ ...form, pfContribution: e.target.value })} />
-            </Field>
-            <Field label="ESI number">
-              <input className={inputCls} value={form.esiNumber} onChange={(e) => setForm({ ...form, esiNumber: e.target.value })} />
-            </Field>
-            <Field label="ESI contribution (₹/month)">
-              <input type="number" className={inputCls} value={form.esiContribution} onChange={(e) => setForm({ ...form, esiContribution: e.target.value })} />
-            </Field>
-            <Field label="PAN number">
-              <input
-                className={inputCls}
-                value={form.pan}
-                maxLength={10}
-                placeholder="ABCDE1234F"
-                onChange={(e) => setForm({ ...form, pan: formatPanStrict(e.target.value) })}
-              />
-              <span className="text-[11px] text-neutral-400">Format: 5 letters + 4 digits + 1 letter (e.g. ABCDE1234F).</span>
-              {form.pan && form.pan.length < 10 && (
-                <span className="text-xs text-amber-600">PAN must be exactly 10 characters — {10 - form.pan.length} more needed.</span>
-              )}
-            </Field>
-            <Field label="Aadhaar number">
-              <input
-                className={inputCls}
-                value={form.aadhaar}
-                maxLength={14}
-                placeholder="1234-5678-9012"
-                onChange={(e) => setForm({ ...form, aadhaar: formatAadhaar(e.target.value) })}
-              />
-            </Field>
+            <EmpSection n="3" title="Employee Bank Details">
+              <Field label="Bank name">
+                <input className={inputCls} value={form.bankName} onChange={(e) => setForm({ ...form, bankName: e.target.value })} />
+              </Field>
+              <Field label="Account name">
+                <input className={inputCls} value={form.accountName} onChange={(e) => setForm({ ...form, accountName: e.target.value })} />
+              </Field>
+              <Field label="Account number">
+                <input className={inputCls} inputMode="numeric" value={form.accountNumber}
+                  onChange={(e) => setForm({ ...form, accountNumber: formatAccountNumber(e.target.value) })} />
+                <span className="text-[11px] text-neutral-400">Numbers only.</span>
+              </Field>
+              <Field label="IFSC code">
+                <input className={inputCls} maxLength={11} value={form.ifsc}
+                  onChange={(e) => setForm({ ...form, ifsc: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 11) })} />
+              </Field>
+            </EmpSection>
+
+            <EmpSection n="4" title="Employee Statutory Details">
+              <Field label="PF No.">
+                <input className={inputCls} value={form.pfNumber} onChange={(e) => setForm({ ...form, pfNumber: e.target.value })} />
+              </Field>
+              <Field label="PF contribution (₹/month)">
+                <input type="number" className={inputCls} value={form.pfContribution} onChange={(e) => setForm({ ...form, pfContribution: e.target.value })} />
+              </Field>
+              <Field label="ESI No.">
+                <input className={inputCls} value={form.esiNumber} onChange={(e) => setForm({ ...form, esiNumber: e.target.value })} />
+              </Field>
+              <Field label="ESI contribution (₹/month)">
+                <input type="number" className={inputCls} value={form.esiContribution} onChange={(e) => setForm({ ...form, esiContribution: e.target.value })} />
+              </Field>
+              <Field label="PAN No.">
+                <input className={inputCls} value={form.pan} maxLength={10} placeholder="ABCDE1234F"
+                  onChange={(e) => setForm({ ...form, pan: formatPanStrict(e.target.value) })} />
+                <span className="text-[11px] text-neutral-400">Format: 5 letters + 4 digits + 1 letter (e.g. ABCDE1234F).</span>
+                {form.pan && form.pan.length < 10 && <span className="text-xs text-amber-600">PAN must be exactly 10 characters — {10 - form.pan.length} more needed.</span>}
+              </Field>
+              <Field label="Aadhaar No.">
+                <input className={inputCls} value={form.aadhaar} maxLength={14} placeholder="1234-5678-9012"
+                  onChange={(e) => setForm({ ...form, aadhaar: formatAadhaar(e.target.value) })} />
+                <span className="text-[11px] text-neutral-400">12 digits, shown as ****-****-****.</span>
+              </Field>
+
+              <div className="col-span-2 flex items-center justify-between mt-1">
+                <div className="text-xs font-semibold text-neutral-500">Document uploads</div>
+                <button type="button" onClick={() => setManage("uploadTypes")} className="text-xs font-semibold text-red-600 hover:text-red-700 border border-red-200 rounded-lg px-2.5 py-1">
+                  Manage Upload
+                </button>
+              </div>
+              {m.uploadTypes.map((u) => (
+                <div key={u.id} className="col-span-2">
+                  <AttachmentsField
+                    recordId={`emp-${editingId || draftId}-${u.id}`}
+                    label={u.name}
+                    emptyText={`No ${u.name} attached yet.`}
+                  />
+                </div>
+              ))}
+            </EmpSection>
           </div>
+          {formError && <p className="text-xs text-red-600 mt-3">{formError}</p>}
           <div className="mt-4 flex justify-end">
             <AddButton onClick={save} text={editingId ? "Update employee" : "Save employee"} />
           </div>
         </Modal>
+      )}
+
+      {manage && manage !== "uploadTypes" && (
+        <ManageListModal
+          title={{ roles: "Manage Roles / Designations", departments: "Manage Departments", workStatuses: "Manage Work Status", bloodGroups: "Manage Blood Groups" }[manage]}
+          items={manage === "roles" ? withExisting(m.roles, "role") : manage === "departments" ? withExisting(m.departments, "department") : m[manage]}
+          protectedItem={manage === "workStatuses" ? PROTECTED_WORK_STATUS : undefined}
+          onChange={(items, close) => { if (close) setManage(null); else setList(manage)(items); }}
+        />
+      )}
+      {manage === "uploadTypes" && (
+        <ManageListModal
+          title="Manage Upload Types"
+          items={m.uploadTypes}
+          nameOf={(x) => x.name}
+          make={(name) => ({ id: uid(), name })}
+          onChange={(items, close) => { if (close) setManage(null); else setList("uploadTypes")(items); }}
+        />
       )}
     </div>
   );
@@ -5090,7 +5273,7 @@ function OrdersTab({ orders, setOrders, company, partyRegistrations, setPrintCon
 // ---------- PROJECT TRACK SHEET ----------
 // Per-project cost sheet as its own tab: pulls the project itself from
 // Orders/Projects, lets you log product consumption straight from Inventory,
-// and worker hours straight from Employees & Salary — then computes Total
+// and worker hours straight from Employee Master Data — then computes Total
 // Project Cost, GST, and Net Profit live. GST is calculated on the project's
 // Gross Worth (its order value) at 18% total — split as 9% CGST + 9% SGST for
 // an intra-state client, or shown as a single 18% IGST line for inter-state.
@@ -5231,7 +5414,7 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
       </div>
 
       <p className="text-xs text-neutral-400 -mt-2">
-        {selected.client ? `Client: ${selected.client} · ` : ""}Log every product used from Inventory and every worker's hours from Employees & Salary below — cost, tax, and profit update live as you go.
+        {selected.client ? `Client: ${selected.client} · ` : ""}Log every product used from Inventory and every worker's hours from Employee Master Data below — cost, tax, and profit update live as you go.
       </p>
 
       <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
@@ -5327,9 +5510,9 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
         )}
       </div>
 
-      {/* ---- Worker hours, from Employees & Salary ---- */}
+      {/* ---- Worker hours, from Employee Master Data ---- */}
       <div className="bg-white border border-neutral-200 rounded-xl p-4">
-        <div className="text-sm font-semibold text-neutral-700 mb-2">Worker hours (from Employees & Salary)</div>
+        <div className="text-sm font-semibold text-neutral-700 mb-2">Worker hours (from Employee Master Data)</div>
 
         {/* Overview: OT vs General Shift hours & cost, split apart so overtime
             spend is easy to spot rather than buried inside one labor total. */}
@@ -5430,7 +5613,7 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
           </button>
         </div>
         {employees.length === 0 && (
-          <p className="text-[11px] text-neutral-400 mt-1.5">No employees added yet — add some in Employees & Salary first.</p>
+          <p className="text-[11px] text-neutral-400 mt-1.5">No employees added yet — add some in Employee Master Data first.</p>
         )}
         <p className="text-[11px] text-neutral-400 mt-1.5">Cost is entered manually per employee for this project — enter whatever portion of their pay applies here.</p>
       </div>
@@ -7251,7 +7434,7 @@ function PayrollTab({ slips, setSlips, employees, attendance, company, isAdmin, 
       </div>
 
       <Table
-        emptyMsg="Add employees first (Employees & Salary tab) to see them here."
+        emptyMsg="Add employees first (Employee Master Data tab) to see them here."
         columns={[
           { key: "empId", label: "Emp ID", render: (r) => r.emp.employeeId || "—" },
           { key: "employee", label: "Employee", render: (r) => r.emp.name },
