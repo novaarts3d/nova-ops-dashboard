@@ -730,6 +730,30 @@ function quotationTotals(q) {
   return { design, material, mhr, labour, outsourcing, billing, total: design + material + mhr + labour + outsourcing };
 }
 
+// Whole days between two ISO dates, counting BOTH the From and the To day
+// (1 Dec → 5 Dec = 5 days; same day = 1). Done in UTC so DST/timezones can't shift it.
+function daysInclusive(from, to) {
+  const f = String(from || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const t = String(to || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!f || !t) return 0;
+  const ms = Date.UTC(+t[1], +t[2] - 1, +t[3]) - Date.UTC(+f[1], +f[2] - 1, +f[3]);
+  return ms < 0 ? 0 : Math.round(ms / 86400000) + 1;
+}
+const dayLabel = (n) => (n ? `${n} day${n === 1 ? "" : "s"}` : "—");
+
+// Part IDs must be unique within a table. Returns the set of normalised IDs
+// (trimmed, case-insensitive) that appear more than once.
+const partKey = (v) => String(v || "").trim().toLowerCase();
+function duplicatePartIds(rows) {
+  const seen = new Set(), dup = new Set();
+  (rows || []).forEach((r) => {
+    const k = partKey(r.partId);
+    if (!k) return;
+    if (seen.has(k)) dup.add(k); else seen.add(k);
+  });
+  return dup;
+}
+
 function QuotationSection({ number, title, subtitle, children }) {
   return (
     <div className="border border-neutral-200 rounded-xl p-4 bg-white">
@@ -803,6 +827,9 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
       : "";
   }, [form.projectId, quotations, editingId]);
 
+  const dupDesign = duplicatePartIds(form.designCosts);
+  const dupBilling = duplicatePartIds(form.partBilling);
+  const hasDupPartIds = dupDesign.size > 0 || dupBilling.size > 0;
   const totals = quotationTotals(form);
   const labSplit = (type) => {
     const rows = form.labour.filter((l) => (l.shiftType || "GS") === type);
@@ -908,7 +935,7 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
   };
 
   const save = () => {
-    if (!form.projectId.trim() || idWarning) return;
+    if (!form.projectId.trim() || idWarning || hasDupPartIds) return;
     const clean = { ...form, projectId: form.projectId.trim() };
     if (editingId) {
       setQuotations(quotations.map((q) => (q.id === editingId ? { ...q, ...clean, id: editingId } : q)));
@@ -1061,7 +1088,15 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                           <option value="">— select project from Orders / Projects —</option>
                           {projectOptions(d.projectId).map((n) => (<option key={n} value={n}>{projectLabel(n)}</option>))}
                         </select>
-                        <input className={`${inputCls} col-span-3`} placeholder="Part ID" value={d.partId || ""} onChange={(e) => updateRow("designCosts", d.id, { partId: e.target.value })} />
+                        <div className="col-span-3">
+                          <input
+                            className={`${inputCls} w-full ${dupDesign.has(partKey(d.partId)) ? "border-red-400 bg-red-50" : ""}`}
+                            placeholder="Part ID"
+                            value={d.partId || ""}
+                            onChange={(e) => updateRow("designCosts", d.id, { partId: e.target.value })}
+                          />
+                          {dupDesign.has(partKey(d.partId)) && <span className="text-[11px] text-red-600">Part ID already used</span>}
+                        </div>
                         <input className={`${inputCls} col-span-3`} type="number" min="0" placeholder="₹ Design cost" value={d.cost || ""} onChange={(e) => updateRow("designCosts", d.id, { cost: e.target.value })} />
                         <div className="col-span-1 flex justify-center">
                           {form.designCosts.length > 1 && (
@@ -1420,7 +1455,15 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                       <option value="">— select project —</option>
                       {projectOptions(p.projectId).map((n) => (<option key={n} value={n}>{projectLabel(n)}</option>))}
                     </select>
-                    <input className={`${inputCls} col-span-2`} placeholder="Part ID" value={p.partId || ""} onChange={(e) => updateRow("partBilling", p.id, { partId: e.target.value })} />
+                    <div className="col-span-2">
+                      <input
+                        className={`${inputCls} w-full ${dupBilling.has(partKey(p.partId)) ? "border-red-400 bg-red-50" : ""}`}
+                        placeholder="Part ID"
+                        value={p.partId || ""}
+                        onChange={(e) => updateRow("partBilling", p.id, { partId: e.target.value })}
+                      />
+                      {dupBilling.has(partKey(p.partId)) && <span className="text-[11px] text-red-600">Already used</span>}
+                    </div>
                     <input className={`${inputCls} col-span-4`} placeholder="Part name" value={p.part || ""} onChange={(e) => updateRow("partBilling", p.id, { part: e.target.value })} />
                     <input className={`${inputCls} col-span-2`} type="number" min="0" placeholder="₹ Amount" value={p.amount || ""} onChange={(e) => updateRow("partBilling", p.id, { amount: e.target.value })} />
                     <div className="col-span-1 flex justify-center">
@@ -1487,6 +1530,7 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                           <th className="px-3 py-2 text-left">Stage</th>
                           <th className="px-3 py-2 text-left">From</th>
                           <th className="px-3 py-2 text-left">To</th>
+                          <th className="px-3 py-2 text-right">No. of Days</th>
                           <th className="w-8"></th>
                         </tr>
                       </thead>
@@ -1496,6 +1540,7 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                             <td className="px-3 py-2 font-medium">{t.tag}</td>
                             <td className="px-3 py-2">{formatDateDMY(t.from)}</td>
                             <td className="px-3 py-2">{formatDateDMY(t.to)}</td>
+                            <td className="px-3 py-2 text-right font-semibold">{dayLabel(daysInclusive(t.from, t.to))}</td>
                             <td className="px-2 text-right">
                               <button onClick={() => setForm({ ...form, timeline: form.timeline.filter((x) => x.id !== t.id) })} className="text-neutral-300 hover:text-red-600" title="Remove">
                                 <Trash2 size={14} />
@@ -1533,6 +1578,9 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                   </button>
                 </div>
                 {tlBad && <p className="text-xs text-red-600">The “To” date can’t be before the “From” date.</p>}
+                {tlPick.from && tlPick.to && !tlBad && (
+                  <p className="text-xs text-neutral-600">Duration: <span className="font-bold">{dayLabel(daysInclusive(tlPick.from, tlPick.to))}</span> <span className="text-neutral-400">(counting both the From and To dates)</span></p>
+                )}
               </div>
             </QuotationSection>
 
@@ -1593,7 +1641,8 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                 <Printer size={15} /> Print PDF
               </button>
               <button onClick={() => setOpen(false)} className="px-4 py-2 text-sm font-semibold text-neutral-600 hover:text-neutral-900">Cancel</button>
-              <AddButton onClick={save} text={editingId ? "Save changes" : "Save Quotation"} disabled={!form.projectId.trim() || !!idWarning} />
+              {hasDupPartIds && <span className="text-xs text-red-600 mr-1">Fix the duplicate Part IDs to save.</span>}
+              <AddButton onClick={save} text={editingId ? "Save changes" : "Save Quotation"} disabled={!form.projectId.trim() || !!idWarning || hasDupPartIds} />
             </div>
           </div>
         </Modal>
@@ -1749,10 +1798,10 @@ function QuotationPrintLayout({ q, company, files }) {
         <>
           <h3 style={h3}>Timeline</h3>
           <table style={tbl}>
-            <thead><tr><th style={th}>Stage</th><th style={th}>From</th><th style={th}>To</th></tr></thead>
+            <thead><tr><th style={th}>Stage</th><th style={th}>From</th><th style={th}>To</th><th style={thr}>No. of Days</th></tr></thead>
             <tbody>
               {timeline.map((x) => (
-                <tr key={x.id}><td style={td}>{x.tag}</td><td style={td}>{formatDateDMY(x.from)}</td><td style={td}>{formatDateDMY(x.to)}</td></tr>
+                <tr key={x.id}><td style={td}>{x.tag}</td><td style={td}>{formatDateDMY(x.from)}</td><td style={td}>{formatDateDMY(x.to)}</td><td style={tdr}>{dayLabel(daysInclusive(x.from, x.to))}</td></tr>
               ))}
             </tbody>
           </table>
