@@ -2,7 +2,7 @@ import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from "re
 import * as XLSX from "xlsx";
 import {
   LayoutDashboard, Package, Users, CalendarCheck, Wallet, Briefcase,
-  CreditCard, Plus, Trash2, AlertTriangle, X, Loader2, Pencil, Truck, Printer, Receipt, ShieldCheck, Boxes, Search, Building2, Workflow, ArrowRight, ArrowLeft, FileSpreadsheet, ArrowUpDown, Lock, LogOut, ClipboardList, FileText, Upload, CheckCircle2, Download, MessageCircle, CalendarDays, Mail, Send, Clock, XCircle, Info, Trophy, Bell, HelpCircle, ChevronDown, ShoppingCart, MoreHorizontal
+  CreditCard, Plus, Trash2, AlertTriangle, X, Loader2, Pencil, Truck, Printer, Receipt, ShieldCheck, Boxes, Search, Building2, Workflow, ArrowRight, ArrowLeft, FileSpreadsheet, ArrowUpDown, Lock, LogOut, ClipboardList, FileText, Upload, CheckCircle2, Download, MessageCircle, CalendarDays, Mail, Send, Clock, XCircle, Info, Trophy, Bell, HelpCircle, ChevronDown
 } from "lucide-react";
 import { supabase } from "./supabaseClient.js";
 import { useAuth } from "./auth/AuthContext.jsx";
@@ -688,25 +688,8 @@ const ALL_TABS = [
 ];
 
 // ---------- TOP HEADER + NAV ----------
-// The nav bar shows 11 primary buttons. Buttons with several pages open a
-// dropdown; anything not in the primary row lives under "More". Items are
-// filtered by the user's allowed tabs, so a restricted user never sees a
-// button (or a dropdown entry) they can't open.
-const NAV_LAYOUT = [
-  { id: "overview", label: "Overview", icon: LayoutDashboard, tabs: ["overview"] },
-  { id: "inventory", label: "Inventory", icon: Package, tabs: ["inventory"] },
-  { id: "assets", label: "Assets", icon: Boxes, tabs: ["assets"] },
-  { id: "attendance", label: "Attendance", icon: CalendarCheck, tabs: ["attendance"] },
-  { id: "capex", label: "CapEx", icon: Wallet, tabs: ["capex"] },
-  { id: "opex", label: "OpEx", icon: Wallet, tabs: ["opex"] },
-  { id: "quotation", label: "Quotation", icon: FileText, tabs: ["quotation"] },
-  { id: "projects", label: "Projects", icon: Briefcase, tabs: ["orders", "trackSheet", "delivery"] },
-  { id: "production", label: "Production", icon: Workflow, tabs: ["workflow"] },
-  { id: "purchases", label: "Purchases", icon: ShoppingCart, tabs: ["purchaseOrders"] },
-  { id: "payments", label: "Payments", icon: CreditCard, tabs: ["clientPayments", "vendorPayments"] },
-  { id: "more", label: "More", icon: MoreHorizontal, tabs: ["employees", "payroll", "partyReg", "legal", "access"] },
-];
-
+// Every tab is its own button in the nav bar (no sub-menus). The list comes
+// from visibleTabs, so a restricted user only sees the tabs they're allowed.
 const NAVY = "linear-gradient(135deg,#0a1630 0%,#12264d 55%,#0d1b3a 100%)";
 const GOLD = "linear-gradient(180deg,#f8d189 0%,#e8a841 100%)";
 
@@ -720,17 +703,12 @@ function NovaMark() {
 }
 
 function AppHeader({ visibleTabs, tab, setTab, session, permissions, isAdmin, signOut, alerts }) {
-  const [menu, setMenu] = useState(null); // "nav:<id>" | "bell" | "help" | "user"
+  const [menu, setMenu] = useState(null); // "bell" | "help" | "user"
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(0);
   const rootRef = useRef(null);
   const searchRef = useRef(null);
-
-  const tabById = useMemo(() => Object.fromEntries(visibleTabs.map((t) => [t.id, t])), [visibleTabs]);
-  const navItems = NAV_LAYOUT
-    .map((n) => ({ ...n, pages: n.tabs.map((id) => tabById[id]).filter(Boolean) }))
-    .filter((n) => n.pages.length > 0);
 
   const results = visibleTabs.filter((t) => t.label.toLowerCase().includes(query.trim().toLowerCase()));
 
@@ -843,7 +821,6 @@ function AppHeader({ visibleTabs, tab, setTab, session, permissions, isAdmin, si
                 <div className={`${panel} w-72 p-3 space-y-2`} style={panelBg}>
                   <div className="font-semibold">Quick tips</div>
                   <div className="text-slate-300">Press <kbd className="px-1 rounded bg-white/10">Ctrl + K</kbd> to jump to any page.</div>
-                  <div className="text-slate-300">Buttons with a small arrow open more pages.</div>
                   <div className="text-slate-300">The bell lists low stock and pending material requests.</div>
                 </div>
               )}
@@ -872,47 +849,22 @@ function AppHeader({ visibleTabs, tab, setTab, session, permissions, isAdmin, si
 
         {/* row 2: nav buttons */}
         <nav className="relative mx-3 mb-3 rounded-xl border border-white/10 bg-black/20 p-1.5 flex flex-wrap items-center gap-1" aria-label="Main">
-          {navItems.map((n) => {
-            const Icon = n.icon;
-            const active = n.pages.some((p) => p.id === tab);
-            const multi = n.pages.length > 1;
-            const open = menu === `nav:${n.id}`;
+          {visibleTabs.map((t) => {
+            const Icon = t.icon;
+            const active = t.id === tab;
             return (
-              <div key={n.id} className="relative">
-                <button
-                  onClick={() => (multi ? setMenu(open ? null : `nav:${n.id}`) : go(n.pages[0].id))}
-                  aria-current={active ? "page" : undefined}
-                  aria-haspopup={multi ? "menu" : undefined}
-                  aria-expanded={multi ? open : undefined}
-                  className={`flex items-center gap-2 h-9 px-3 rounded-lg text-sm font-semibold whitespace-nowrap transition ${
-                    active ? "text-[#2a1c05] shadow" : "text-slate-100 hover:bg-white/10"
-                  }`}
-                  style={active ? { background: GOLD } : undefined}
-                >
-                  <Icon size={16} />
-                  {n.label}
-                  {multi && <ChevronDown size={13} className={`transition ${open ? "rotate-180" : ""}`} />}
-                </button>
-                {open && (
-                  <div className={`${panel} left-0 right-auto w-60 p-1.5`} style={panelBg} role="menu">
-                    {n.pages.map((p) => {
-                      const PIcon = p.icon;
-                      return (
-                        <button
-                          key={p.id}
-                          role="menuitem"
-                          onClick={() => go(p.id)}
-                          className={`w-full text-left px-3 py-2 rounded-lg flex items-center gap-2 ${
-                            p.id === tab ? "bg-white/15 text-amber-200" : "hover:bg-white/10"
-                          }`}
-                        >
-                          <PIcon size={15} /> {p.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
+              <button
+                key={t.id}
+                onClick={() => go(t.id)}
+                aria-current={active ? "page" : undefined}
+                className={`flex items-center gap-2 h-9 px-3 rounded-lg text-sm font-semibold whitespace-nowrap transition ${
+                  active ? "text-[#2a1c05] shadow" : "text-slate-100 hover:bg-white/10"
+                }`}
+                style={active ? { background: GOLD } : undefined}
+              >
+                <Icon size={16} />
+                {t.label}
+              </button>
             );
           })}
         </nav>
