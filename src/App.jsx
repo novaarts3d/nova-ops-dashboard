@@ -715,6 +715,8 @@ const blankQuotation = () => ({
   labour: [],    // { id, srcId?, employeeId, employeeName, hours, shiftType, cost, date }
   outsourcing: [{ id: uid(), text: "", cost: "" }],
   partBilling: [{ id: uid(), projectId: "", partId: "", part: "", amount: "" }],
+  showSeal: false,       // company seal appears on the PDF only when ticked
+  showSignatures: false, // approval signatures appear on the PDF only when ticked
   overheadPct: "",       // internal only — typed fresh for each quotation
   gstType: "cgst_sgst",  // "cgst_sgst" | "igst" | "none" — rates are entered by hand
   sgstRate: "", cgstRate: "", igstRate: "",
@@ -815,6 +817,8 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
       ...row,
       outsourcing: row.outsourcing?.length ? row.outsourcing : b.outsourcing,
       partBilling: row.partBilling?.length ? row.partBilling : b.partBilling,
+      showSeal: row.showSeal ?? true,           // quotations saved before the tick-boxes keep showing both
+      showSignatures: row.showSignatures ?? true,
       signatoryCount: row.signatoryCount || 1,
       signatories: [0, 1, 2].map((i) => (row.signatories && row.signatories[i]) || b.signatories[i]),
       // Quotations saved before design cost became a table carry one lump sum — keep it as a first row.
@@ -1693,20 +1697,32 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
               </div>
             </div>
 
-            {/* Company seal */}
-            <div className="flex justify-end pr-2">
-              <div className="w-28 h-28 rounded-full border-2 border-dashed border-neutral-400 flex items-center justify-center text-center text-xs font-semibold text-neutral-400 uppercase tracking-wide">
-                Company<br />seal
-              </div>
+            {/* Company seal — on demand */}
+            <div className="border border-neutral-200 rounded-xl p-4 bg-white">
+              <label className="flex items-center gap-2 cursor-pointer select-none">
+                <input type="checkbox" className="w-4 h-4 accent-red-600" checked={!!form.showSeal} onChange={(e) => setForm({ ...form, showSeal: e.target.checked })} />
+                <span className="font-bold text-neutral-900 text-sm">Include Company Seal</span>
+                <span className="text-[11px] text-neutral-400">Tick to show the seal circle in the PDF.</span>
+              </label>
+              {form.showSeal && (
+                <div className="flex justify-end pr-2 mt-3">
+                  <div className="w-28 h-28 rounded-full border-2 border-dashed border-neutral-400 flex items-center justify-center text-center text-xs font-semibold text-neutral-400 uppercase tracking-wide">
+                    Company<br />seal
+                  </div>
+                </div>
+              )}
             </div>
 
-            {/* Approval signatures — kept close below the seal */}
-            <div className="mt-8 border border-neutral-200 rounded-xl p-4 bg-white">
-              <div className="flex justify-between items-center flex-wrap gap-2 mb-4">
-                <div>
-                  <h4 className="font-bold text-neutral-900 text-sm">Approval Signatures</h4>
-                  <p className="text-[11px] text-neutral-400">Choose how many signatures the document needs, then pick each Authorised Signatory from Employee Master Data.</p>
-                </div>
+            {/* Approval signatures — on demand */}
+            <div className="border border-neutral-200 rounded-xl p-4 bg-white">
+              <label className="flex items-center gap-2 cursor-pointer select-none">
+                <input type="checkbox" className="w-4 h-4 accent-red-600" checked={!!form.showSignatures} onChange={(e) => setForm({ ...form, showSignatures: e.target.checked })} />
+                <span className="font-bold text-neutral-900 text-sm">Include Approval Signatures</span>
+                <span className="text-[11px] text-neutral-400">Tick to show signature blocks in the PDF.</span>
+              </label>
+              {form.showSignatures && (<>
+              <div className="flex justify-between items-center flex-wrap gap-2 mb-4 mt-3">
+                <p className="text-[11px] text-neutral-400">Choose how many signatures the document needs, then pick each Authorised Signatory from Employee Master Data.</p>
                 <div className="inline-flex rounded-lg border border-neutral-300 overflow-hidden">
                   {[1, 2, 3].map((n) => (
                     <button
@@ -1738,6 +1754,7 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                 ))}
               </div>
               {employees.length === 0 && <p className="text-[11px] text-neutral-400 mt-2">No employees added yet — add some in Employee Master Data first.</p>}
+              </>)}
             </div>
 
             <div className="flex justify-end gap-2 items-center">
@@ -1960,15 +1977,19 @@ function QuotationPrintLayout({ q, company, files, mode = "customer" }) {
         <span style={{ fontSize: 20, fontWeight: "bold", color: "#dc2626" }}>{fmt(t.finalQuote)}</span>
       </div>
 
+      {(q.showSeal !== false || q.showSignatures !== false) && (
       <div style={{ pageBreakInside: "avoid" }}>
+        {q.showSeal !== false && (
         <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 40 }}>
           <div style={{ width: 120, height: 120, borderRadius: "50%", border: "2px dashed #888", display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center", fontSize: 11, fontWeight: "bold", color: "#888", textTransform: "uppercase" }}>
             Company<br />seal
           </div>
         </div>
+        )}
 
         {/* Approval signatures: 1 → right · 2 → left + right · 3 → left + middle + right */}
-        <div style={{ display: "flex", justifyContent: signCount === 1 ? "flex-end" : "space-between", marginTop: 16 }}>
+        {q.showSignatures !== false && (
+        <div style={{ display: "flex", justifyContent: signCount === 1 ? "flex-end" : "space-between", marginTop: q.showSeal !== false ? 16 : 40 }}>
           {signers.map((sg, i) => (
             <div key={i} style={{ width: 190, textAlign: "center" }}>
               <div style={{ height: 48 }} />
@@ -1979,7 +2000,9 @@ function QuotationPrintLayout({ q, company, files, mode = "customer" }) {
             </div>
           ))}
         </div>
+        )}
       </div>
+      )}
     </div>
     </td></tr></tbody>
     <tfoot><tr><td style={{ padding: 0 }}><div style={{ height: 44 }} /></td></tr></tfoot>
