@@ -7317,7 +7317,7 @@ function PayrollDashboard({ rows, month, setMonth, slips, setSlips, company, isA
   const gross = rows.reduce((s, r) => s + r.gross, 0);
   const deductions = rows.reduce((s, r) => s + r.deductions, 0);
   const net = rows.reduce((s, r) => s + r.net, 0);
-  const pct = total ? Math.round((generated / total) * 100) : 0;
+  const genPct = total ? Math.round((generated / total) * 100) : 0; // "Payroll Generated" bar
   const paid = generatedRows.filter((r) => r.status === "Paid").length;
   const approvalPending = generated - paid;
 
@@ -7326,7 +7326,13 @@ function PayrollDashboard({ rows, month, setMonth, slips, setSlips, company, isA
   const failed = generatedRows.filter((r) => emailOf(r) === "Failed").length;
   const pendingMail = generated - sent - failed;
 
-  const complete = total > 0 && generated === total && paid === total;
+  // Overall progress = average of the five checklist steps, each counted by how many
+  // employees have completed it — so 100% is reached only once every payslip is sent.
+  const stepFractions = total
+    ? [1, generated / total, paid / total, generated / total, sent / total]
+    : [0, 0, 0, 0, 0];
+  const pct = Math.round((stepFractions.reduce((a, b) => a + b, 0) / stepFractions.length) * 100);
+  const complete = total > 0 && generated === total && paid === total && sent === total;
   const status = complete ? "Completed" : generated === 0 ? "Not Started" : "In-Progress";
   const statusTone = complete ? "bg-emerald-100 text-emerald-700" : generated === 0 ? "bg-neutral-100 text-neutral-600" : "bg-amber-100 text-amber-700";
 
@@ -7342,7 +7348,7 @@ function PayrollDashboard({ rows, month, setMonth, slips, setSlips, company, isA
     { label: "Payroll calculated", done: generated > 0 },
     { label: "Payroll approved (all Paid)", done: total > 0 && paid === total },
     { label: "Payslips generated", done: total > 0 && generated === total },
-    { label: "Payslips sent", done: generated > 0 && sent === generated },
+    { label: "Payslips sent", done: total > 0 && sent === total },
   ];
 
   const setEmail = (slipId, value) => setSlips(slips.map((s) => (s.id === slipId ? { ...s, emailStatus: value } : s)));
@@ -7393,7 +7399,7 @@ function PayrollDashboard({ rows, month, setMonth, slips, setSlips, company, isA
             <Stat icon={FileText} tone="green" label="Payroll Generated" value={`${generated} / ${total}`} sub={`${approvalPending} not yet marked Paid`} />
           </div>
           <div className="mt-4 h-2 rounded-full bg-neutral-100 overflow-hidden">
-            <div className="h-full bg-red-600 rounded-full transition-all" style={{ width: `${pct}%` }} />
+            <div className="h-full bg-red-600 rounded-full transition-all" style={{ width: `${genPct}%` }} />
           </div>
         </DashCard>
 
@@ -7656,9 +7662,9 @@ function PayrollTab({ slips, setSlips, employees, attendance, company, isAdmin, 
         hideActions
       />
 
-      <h3 className="font-semibold text-sm text-neutral-600 mt-6">All generated slips (every month)</h3>
+      <h3 className="font-semibold text-sm text-neutral-600 mt-6">Generated slips — {monthTitle(overviewMonth)}</h3>
       <Table
-        emptyMsg="No salary slips generated yet."
+        emptyMsg={`No salary slips generated for ${monthTitle(overviewMonth)} yet.`}
         columns={[
           { key: "employee", label: "Employee", render: (r) => nameFor(r.employeeRowId) },
           { key: "month", label: "Month" },
@@ -7682,7 +7688,7 @@ function PayrollTab({ slips, setSlips, employees, attendance, company, isAdmin, 
             },
           },
         ]}
-        rows={[...slips].sort((a, b) => (a.month < b.month ? 1 : -1))}
+        rows={slips.filter((sl) => sl.month === overviewMonth)}
         onDelete={(id) => setSlips(slips.filter((s) => s.id !== id))}
         onEdit={openEdit}
       />
