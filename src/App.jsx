@@ -30,6 +30,7 @@ const KEYS = {
   quotationMachines: "nova-quotation-machines",
   quotationTimelineTags: "nova-quotation-timeline-tags",
   employeeMasters: "nova-employee-masters",
+  inventoryMasters: "nova-inventory-masters",
 };
 
 // Persistence: Supabase Postgres (table `app_storage`, one row per key) — real
@@ -2040,6 +2041,7 @@ export default function NovaOps() {
   const [timelineTags, setTimelineTags] = useState(DEFAULT_TIMELINE_TAGS);
   const [whatsappRecipients, setWhatsappRecipients] = useState([]);
   const [employeeMasters, setEmployeeMasters] = useState(DEFAULT_EMPLOYEE_MASTERS);
+  const [inventoryMasters, setInventoryMasters] = useState(DEFAULT_INVENTORY_MASTERS);
   const [company, setCompany] = useState({ name: "NOVA", address: "", gstin: "" });
   const [printContent, setPrintContent] = useState(null);
   const [printTitle, setPrintTitle] = useState("nova-document");
@@ -2126,6 +2128,7 @@ export default function NovaOps() {
       setWhatsappRecipients(wr);
       setQuotations(qt);
       setEmployeeMasters({ ...DEFAULT_EMPLOYEE_MASTERS, ...(await loadObj(KEYS.employeeMasters, {})) });
+      setInventoryMasters({ ...DEFAULT_INVENTORY_MASTERS, ...(await loadObj(KEYS.inventoryMasters, {})) });
       if (qm.length) setQuotationMachines(qm);
       if (tt.length) setTimelineTags(tt);
       setLoading(false);
@@ -2196,6 +2199,9 @@ export default function NovaOps() {
   useEffect(() => {
     if (!loading) saveObj(KEYS.employeeMasters, employeeMasters);
   }, [employeeMasters, loading]);
+  useEffect(() => {
+    if (!loading) saveObj(KEYS.inventoryMasters, inventoryMasters);
+  }, [inventoryMasters, loading]);
 
   const tabs = ALL_TABS;
 
@@ -2323,6 +2329,10 @@ export default function NovaOps() {
             setEntries={setFinance}
             materialRequests={materialRequests}
             setMaterialRequests={setMaterialRequests}
+            masters={inventoryMasters}
+            setMasters={setInventoryMasters}
+            orders={orders}
+            partyRegistrations={partyRegistrations}
             company={company}
             setPrintContent={setPrintContent}
             setPrintTitle={setPrintTitle}
@@ -2630,6 +2640,13 @@ function Overview({ inventory, attendance, employees, finance, orders, payments 
 // row's Date + Purchase/Issue movement, and vendor/projectId trace where the
 // stock came from or went to. Running "quantity" is still the live stock
 // level — a Purchase adds to it, an Issue subtracts from it.
+// Dropdown lists behind the "Manage" buttons in the Add inventory item window.
+// Categories/units already used by existing items are offered automatically too.
+const DEFAULT_INVENTORY_MASTERS = {
+  categories: [],
+  units: ["pcs", "Kgs", "Litres", "Meters", "Box", "Set"],
+};
+
 const BLANK_ITEM = {
   name: "", sku: "", category: "", quantity: "", unit: "pcs", reorderLevel: "", unitCost: "",
   lastTxnDate: "", lastTxnType: "", vendor: "", projectId: "",
@@ -2644,7 +2661,7 @@ const INVENTORY_IMPORT_ALIASES = {
   material: ["material", "materialname", "itemname", "item", "product", "productname", "name", "description"],
   unit: ["unit", "uom", "units", "measure"],
   stockgroup: ["stockgroup", "stockgroupname", "group", "groupname", "category", "cat"],
-  purchaseIssue: ["purchaseissue", "transactiontype", "txntype", "movementtype", "inout", "type"],
+  purchaseIssue: ["openingbalancepurchase", "purchaseopeningbalance", "purchaseissue", "transactiontype", "txntype", "movementtype", "inout", "type"],
   qty: ["qty", "quantity", "stock"],
   unitCost: ["unitcost", "cost", "price", "rate", "unitprice", "costperunit", "rateperunit"],
   totalValue: ["totalvalue", "total", "value", "amount"],
@@ -2660,7 +2677,7 @@ const INVENTORY_TEMPLATE_COLUMNS = [
   { label: "Material", key: "material" },
   { label: "Unit", key: "unit" },
   { label: "Stockgroup", key: "stockgroup" },
-  { label: "Purchase/Issue", key: "purchaseIssue" },
+  { label: "Opening Balance/Purchase", key: "purchaseIssue" },
   { label: "Qty", key: "qty" },
   { label: "Unit Cost", key: "unitCost" },
   { label: "Total Value", key: "totalValue" },
@@ -2722,11 +2739,14 @@ function downloadInventoryTemplate() {
   exportExcel([], INVENTORY_TEMPLATE_COLUMNS.map((c) => ({ label: c.label, value: () => "" })), "Nova-Inventory-Import-Template", "Inventory");
 }
 
-// A row's "Purchase/Issue" cell is normalised to exactly "Purchase" or
-// "Issue" — anything starting with "i" (Issue, Iss, I) counts as an issue,
+// A row's "Opening Balance/Purchase" cell is normalised to "Opening Balance",
+// "Purchase" or (older sheets only) "Issue": anything starting with "o" is an
+// opening balance, anything starting with "i" is an issue (stock out), and
 // everything else (Purchase, blank, anything else) counts as a purchase.
+// Opening Balance and Purchase both ADD to stock; only a legacy Issue subtracts.
 function normalizePurchaseIssue(v) {
   const s = String(v || "").trim().toLowerCase();
+  if (s.startsWith("o")) return "Opening Balance";
   return s.startsWith("i") ? "Issue" : "Purchase";
 }
 
@@ -2847,7 +2867,7 @@ function stockStatus(item) {
   return { label: "In stock", tone: "green", filterValue: "in" };
 }
 
-function InventoryTab({ items, setItems, entries, setEntries, materialRequests, setMaterialRequests, company, setPrintContent, setPrintTitle }) {
+function InventoryTab({ items, setItems, entries, setEntries, materialRequests, setMaterialRequests, masters, setMasters, orders = [], partyRegistrations = [], company, setPrintContent, setPrintTitle }) {
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [activeId, setActiveId] = useState(null);
@@ -2902,6 +2922,19 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
     return () => window.removeEventListener("resize", onResize);
   }, []);
   const [fulfillingRequestId, setFulfillingRequestId] = useState(null);
+  const [manage, setManage] = useState(null); // "categories" | "units" while a Manage window is open
+  const m = { ...DEFAULT_INVENTORY_MASTERS, ...(masters || {}) };
+  const setList = (key) => (list) => setMasters({ ...m, [key]: list });
+  const withExisting = (list, field) =>
+    [...list, ...items.map((i) => i[field]).filter((v) => v && String(v).trim())].filter((v, i, a) => a.indexOf(v) === i);
+  const vendorNames = partyRegistrations.filter((r) => r.partyType === "Vendor").map((r) => r.name).filter(Boolean)
+    .filter((v, i, a) => a.indexOf(v) === i).sort((a, b) => a.localeCompare(b));
+  const projectNames = orders.map((o) => o.name).filter(Boolean);
+  const projectLabel = (name) => {
+    const o = orders.find((x) => x.name === name);
+    return o && o.client ? `${name} — ${o.client}` : name;
+  };
+  const withCurrent = (list, cur) => (cur && !list.includes(cur) ? [cur, ...list] : list); // keep a value whose source was since renamed/deleted
   const [importResult, setImportResult] = useState(null); // { added, updated, skipped, totalRows } | { error }
   const [importing, setImporting] = useState(false);
 
@@ -3204,7 +3237,7 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
               <SortHeader label="Material" sortField="name" />
               <SortHeader label="Unit" sortField="unit" />
               <SortHeader label="Stockgroup" sortField="category" />
-              <SortHeader label="Purchase/Issue" sortField="lastTxnType" />
+              <SortHeader label="Opening Balance/Purchase" sortField="lastTxnType" />
               <SortHeader label="Qty" sortField="quantity" align="right" />
               <SortHeader label="Unit Cost" sortField="unitCost" align="right" />
               <SortHeader label="Total Value" sortField="totalValue" align="right" />
@@ -3246,7 +3279,7 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
                   <td className="px-4 py-3 text-neutral-600 whitespace-nowrap">{item.category || "—"}</td>
                   <td className="px-4 py-3 whitespace-nowrap">
                     {item.lastTxnType ? (
-                      <Pill tone={item.lastTxnType === "Issue" ? "red" : "green"}>{item.lastTxnType}</Pill>
+                      <Pill tone={item.lastTxnType === "Issue" ? "red" : item.lastTxnType === "Opening Balance" ? "blue" : "green"}>{item.lastTxnType}</Pill>
                     ) : (
                       <span className="text-neutral-300">—</span>
                     )}
@@ -3316,15 +3349,11 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
             <Field label="SKU">
               <input className={inputCls} value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })} placeholder="e.g. BEV-001" />
             </Field>
-            <Field label="Category">
-              <input className={inputCls} value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} />
-            </Field>
+            <MasterSelect label="Category" value={form.category} onChange={(v) => setForm({ ...form, category: v })} options={withExisting(m.categories, "category")} onManage={() => setManage("categories")} />
             <Field label="Quantity">
               <input type="number" className={inputCls} value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} />
             </Field>
-            <Field label="Unit">
-              <input className={inputCls} value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} />
-            </Field>
+            <MasterSelect label="Unit" value={form.unit} onChange={(v) => setForm({ ...form, unit: v })} options={withExisting(m.units, "unit")} onManage={() => setManage("units")} />
             <Field label="Reorder level">
               <input type="number" className={inputCls} value={form.reorderLevel} onChange={(e) => setForm({ ...form, reorderLevel: e.target.value })} />
             </Field>
@@ -3334,17 +3363,26 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
             <Field label="Date">
               <input type="date" className={inputCls} value={form.lastTxnDate} onChange={(e) => setForm({ ...form, lastTxnDate: e.target.value })} />
             </Field>
-            <Field label="Purchase / Issue">
+            <Field label="Opening Balance / Purchase">
               <select className={inputCls} value={form.lastTxnType || "Purchase"} onChange={(e) => setForm({ ...form, lastTxnType: e.target.value })}>
+                <option value="Opening Balance">Opening Balance</option>
                 <option value="Purchase">Purchase</option>
-                <option value="Issue">Issue</option>
+                {form.lastTxnType === "Issue" && <option value="Issue">Issue (older entry)</option>}
               </select>
             </Field>
             <Field label="Vendor">
-              <input className={inputCls} value={form.vendor} onChange={(e) => setForm({ ...form, vendor: e.target.value })} />
+              <select className={inputCls} value={form.vendor || ""} onChange={(e) => setForm({ ...form, vendor: e.target.value })}>
+                <option value="">— select vendor —</option>
+                {withCurrent(vendorNames, form.vendor).map((v) => (<option key={v} value={v}>{v}</option>))}
+              </select>
+              {vendorNames.length === 0 && <span className="text-[11px] text-neutral-400">No vendors yet — add them in Client / Vendor Registration.</span>}
             </Field>
             <Field label="Project ID">
-              <input className={inputCls} value={form.projectId} onChange={(e) => setForm({ ...form, projectId: e.target.value })} />
+              <select className={inputCls} value={form.projectId || ""} onChange={(e) => setForm({ ...form, projectId: e.target.value })}>
+                <option value="">— select project —</option>
+                {withCurrent(projectNames, form.projectId).map((n) => (<option key={n} value={n}>{projectLabel(n)}</option>))}
+              </select>
+              {projectNames.length === 0 && <span className="text-[11px] text-neutral-400">No projects yet — add them in Orders / Projects.</span>}
             </Field>
           </div>
           {activeId && <AttachmentsField recordId={activeId} label="Purchase bills" />}
@@ -3352,6 +3390,14 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
             <AddButton onClick={save} text={editingId ? "Update item" : "Save item"} />
           </div>
         </Modal>
+      )}
+
+      {manage && (
+        <ManageListModal
+          title={manage === "categories" ? "Manage Categories" : "Manage Units"}
+          items={withExisting(m[manage], manage === "categories" ? "category" : "unit")}
+          onChange={(list, close) => { if (close) setManage(null); else setList(manage)(list); }}
+        />
       )}
     </div>
   );
