@@ -2,7 +2,7 @@ import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from "re
 import * as XLSX from "xlsx";
 import {
   LayoutDashboard, Package, Users, CalendarCheck, Wallet, Briefcase,
-  CreditCard, Plus, Trash2, AlertTriangle, X, Loader2, Pencil, Truck, Printer, Receipt, ShieldCheck, Boxes, Search, Building2, Workflow, ArrowRight, ArrowLeft, FileSpreadsheet, ArrowUpDown, Lock, LogOut, ClipboardList, FileText, Upload, CheckCircle2, Download, MessageCircle, CalendarDays, Mail, Send, Clock, XCircle, Info, Trophy
+  CreditCard, Plus, Trash2, AlertTriangle, X, Loader2, Pencil, Truck, Printer, Receipt, ShieldCheck, Boxes, Search, Building2, Workflow, ArrowRight, ArrowLeft, FileSpreadsheet, ArrowUpDown, Lock, LogOut, ClipboardList, FileText, Upload, CheckCircle2, Download, MessageCircle, CalendarDays, Mail, Send, Clock, XCircle, Info, Trophy, Bell, HelpCircle, ChevronDown, ShoppingCart, MoreHorizontal
 } from "lucide-react";
 import { supabase } from "./supabaseClient.js";
 import { useAuth } from "./auth/AuthContext.jsx";
@@ -686,6 +686,275 @@ const ALL_TABS = [
   { id: "partyReg", label: "Client / Vendor Registration", icon: Building2 },
   { id: "legal", label: "Legal Documents", icon: ShieldCheck },
 ];
+
+// ---------- TOP HEADER + NAV ----------
+// The nav bar shows 11 primary buttons. Buttons with several pages open a
+// dropdown; anything not in the primary row lives under "More". Items are
+// filtered by the user's allowed tabs, so a restricted user never sees a
+// button (or a dropdown entry) they can't open.
+const NAV_LAYOUT = [
+  { id: "overview", label: "Overview", icon: LayoutDashboard, tabs: ["overview"] },
+  { id: "inventory", label: "Inventory", icon: Package, tabs: ["inventory"] },
+  { id: "assets", label: "Assets", icon: Boxes, tabs: ["assets"] },
+  { id: "attendance", label: "Attendance", icon: CalendarCheck, tabs: ["attendance"] },
+  { id: "capex", label: "CapEx", icon: Wallet, tabs: ["capex"] },
+  { id: "opex", label: "OpEx", icon: Wallet, tabs: ["opex"] },
+  { id: "quotation", label: "Quotation", icon: FileText, tabs: ["quotation"] },
+  { id: "projects", label: "Projects", icon: Briefcase, tabs: ["orders", "trackSheet", "delivery"] },
+  { id: "production", label: "Production", icon: Workflow, tabs: ["workflow"] },
+  { id: "purchases", label: "Purchases", icon: ShoppingCart, tabs: ["purchaseOrders"] },
+  { id: "payments", label: "Payments", icon: CreditCard, tabs: ["clientPayments", "vendorPayments"] },
+  { id: "more", label: "More", icon: MoreHorizontal, tabs: ["employees", "payroll", "partyReg", "legal", "access"] },
+];
+
+const NAVY = "linear-gradient(135deg,#0a1630 0%,#12264d 55%,#0d1b3a 100%)";
+const GOLD = "linear-gradient(180deg,#f8d189 0%,#e8a841 100%)";
+
+function NovaMark() {
+  return (
+    <svg width="34" height="30" viewBox="0 0 34 30" aria-hidden="true">
+      <path d="M2 28 L15 2 L19 10 L9 28 Z" fill="#e8a841" />
+      <path d="M13 28 L22 10 L32 28 Z" fill="#f8d189" />
+    </svg>
+  );
+}
+
+function AppHeader({ visibleTabs, tab, setTab, session, permissions, isAdmin, signOut, alerts }) {
+  const [menu, setMenu] = useState(null); // "nav:<id>" | "bell" | "help" | "user"
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [cursor, setCursor] = useState(0);
+  const rootRef = useRef(null);
+  const searchRef = useRef(null);
+
+  const tabById = useMemo(() => Object.fromEntries(visibleTabs.map((t) => [t.id, t])), [visibleTabs]);
+  const navItems = NAV_LAYOUT
+    .map((n) => ({ ...n, pages: n.tabs.map((id) => tabById[id]).filter(Boolean) }))
+    .filter((n) => n.pages.length > 0);
+
+  const results = visibleTabs.filter((t) => t.label.toLowerCase().includes(query.trim().toLowerCase()));
+
+  const go = (id) => {
+    setTab(id);
+    setMenu(null);
+    setSearchOpen(false);
+    setQuery("");
+  };
+
+  // Ctrl/Cmd+K opens search; Esc closes whatever is open; outside click closes menus.
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setMenu(null);
+        setSearchOpen(true);
+      } else if (e.key === "Escape") {
+        setMenu(null);
+        setSearchOpen(false);
+      }
+    };
+    const onDown = (e) => {
+      if (rootRef.current && !rootRef.current.contains(e.target)) setMenu(null);
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("mousedown", onDown);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("mousedown", onDown);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (searchOpen) searchRef.current?.focus();
+  }, [searchOpen]);
+  useEffect(() => setCursor(0), [query]);
+
+  const onSearchKey = (e) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); setCursor((c) => Math.min(c + 1, results.length - 1)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setCursor((c) => Math.max(c - 1, 0)); }
+    else if (e.key === "Enter" && results[cursor]) go(results[cursor].id);
+  };
+
+  const displayName = permissions?.display_name || (session?.user?.email || "").split("@")[0] || "User";
+  const initials = displayName.split(/[\s._-]+/).filter(Boolean).slice(0, 2).map((s) => s[0].toUpperCase()).join("") || "U";
+  const iconBtn = "relative h-9 w-9 rounded-full flex items-center justify-center text-slate-200 hover:bg-white/10 transition";
+  const panel = "absolute right-0 top-full mt-2 z-50 rounded-xl border border-white/10 shadow-xl text-sm text-slate-100";
+  const panelBg = { background: "#0f2044" };
+
+  return (
+    <header ref={rootRef} className="sticky top-3 z-40 mb-5">
+      <div className="relative rounded-2xl overflow-hidden shadow-lg" style={{ background: NAVY }}>
+        {/* faint gold sweep behind the bar */}
+        <svg className="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 1200 120" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M300 120 C520 10 760 90 1200 20" fill="none" stroke="#e8a841" strokeOpacity="0.35" strokeWidth="1.2" />
+          <path d="M340 120 C560 30 780 100 1200 40" fill="none" stroke="#f8d189" strokeOpacity="0.2" strokeWidth="1" />
+          <path d="M380 120 C600 50 800 110 1200 60" fill="none" stroke="#e8a841" strokeOpacity="0.15" strokeWidth="1" />
+        </svg>
+
+        {/* row 1: brand, search, utilities */}
+        <div className="relative flex flex-wrap items-center gap-x-4 gap-y-3 px-5 pt-4 pb-3">
+          <button onClick={() => go(visibleTabs[0]?.id || "overview")} className="flex items-center gap-2 text-left" title="Go to home">
+            <NovaMark />
+            <span className="text-3xl font-semibold tracking-wide text-white leading-none">NOVA</span>
+          </button>
+          <div className="hidden md:block border-l border-white/20 pl-4">
+            <div className="text-base font-semibold text-white leading-tight">Enterprise Resource Planning (ERP)</div>
+            <div className="text-xs text-slate-300">Operations • Projects • Finance • People</div>
+          </div>
+
+          <div className="ml-auto flex items-center gap-2">
+            <button
+              onClick={() => { setMenu(null); setSearchOpen(true); }}
+              className="flex items-center gap-2 h-9 w-56 lg:w-64 px-3 rounded-lg border border-white/15 bg-white/5 text-sm text-slate-300 hover:bg-white/10 transition"
+            >
+              <Search size={15} />
+              <span className="flex-1 text-left">Search anything…</span>
+              <kbd className="text-[11px] text-slate-300">Ctrl + K</kbd>
+            </button>
+
+            <div className="relative">
+              <button className={iconBtn} onClick={() => setMenu(menu === "bell" ? null : "bell")} aria-label="Notifications">
+                <Bell size={18} />
+                {alerts.length > 0 && (
+                  <span className="absolute top-0.5 right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center">
+                    {alerts.length}
+                  </span>
+                )}
+              </button>
+              {menu === "bell" && (
+                <div className={`${panel} w-72 p-2`} style={panelBg}>
+                  {alerts.length === 0 ? (
+                    <div className="px-3 py-4 text-slate-300">Nothing needs your attention.</div>
+                  ) : alerts.map((a) => (
+                    <button key={a.id} onClick={() => go(a.tab)} className="w-full text-left px-3 py-2 rounded-lg hover:bg-white/10 flex items-start gap-2">
+                      <AlertTriangle size={15} className="mt-0.5 text-amber-300 shrink-0" />
+                      <span>{a.text}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="relative">
+              <button className={iconBtn} onClick={() => setMenu(menu === "help" ? null : "help")} aria-label="Help">
+                <HelpCircle size={18} />
+              </button>
+              {menu === "help" && (
+                <div className={`${panel} w-72 p-3 space-y-2`} style={panelBg}>
+                  <div className="font-semibold">Quick tips</div>
+                  <div className="text-slate-300">Press <kbd className="px-1 rounded bg-white/10">Ctrl + K</kbd> to jump to any page.</div>
+                  <div className="text-slate-300">Buttons with a small arrow open more pages.</div>
+                  <div className="text-slate-300">The bell lists low stock and pending material requests.</div>
+                </div>
+              )}
+            </div>
+
+            <div className="relative ml-1">
+              <button onClick={() => setMenu(menu === "user" ? null : "user")} className="flex items-center gap-2 pl-1 pr-2 py-1 rounded-full hover:bg-white/10 transition">
+                <span className="h-8 w-8 rounded-full bg-white text-[#12264d] text-xs font-bold flex items-center justify-center">{initials}</span>
+                <span className="hidden sm:block text-left leading-tight">
+                  <span className="block text-sm font-semibold text-white">{displayName}</span>
+                  <span className="block text-[11px] text-slate-300">{isAdmin ? "Admin" : "Restricted access"}</span>
+                </span>
+                <ChevronDown size={14} className="text-slate-300" />
+              </button>
+              {menu === "user" && (
+                <div className={`${panel} w-56 p-2`} style={panelBg}>
+                  <div className="px-3 py-2 text-xs text-slate-300 truncate">{session?.user?.email}</div>
+                  <button onClick={signOut} className="w-full text-left px-3 py-2 rounded-lg hover:bg-white/10 flex items-center gap-2">
+                    <LogOut size={15} /> Sign out
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* row 2: nav buttons */}
+        <nav className="relative mx-3 mb-3 rounded-xl border border-white/10 bg-black/20 p-1.5 flex flex-wrap items-center gap-1" aria-label="Main">
+          {navItems.map((n) => {
+            const Icon = n.icon;
+            const active = n.pages.some((p) => p.id === tab);
+            const multi = n.pages.length > 1;
+            const open = menu === `nav:${n.id}`;
+            return (
+              <div key={n.id} className="relative">
+                <button
+                  onClick={() => (multi ? setMenu(open ? null : `nav:${n.id}`) : go(n.pages[0].id))}
+                  aria-current={active ? "page" : undefined}
+                  aria-haspopup={multi ? "menu" : undefined}
+                  aria-expanded={multi ? open : undefined}
+                  className={`flex items-center gap-2 h-9 px-3 rounded-lg text-sm font-semibold whitespace-nowrap transition ${
+                    active ? "text-[#2a1c05] shadow" : "text-slate-100 hover:bg-white/10"
+                  }`}
+                  style={active ? { background: GOLD } : undefined}
+                >
+                  <Icon size={16} />
+                  {n.label}
+                  {multi && <ChevronDown size={13} className={`transition ${open ? "rotate-180" : ""}`} />}
+                </button>
+                {open && (
+                  <div className={`${panel} left-0 right-auto w-60 p-1.5`} style={panelBg} role="menu">
+                    {n.pages.map((p) => {
+                      const PIcon = p.icon;
+                      return (
+                        <button
+                          key={p.id}
+                          role="menuitem"
+                          onClick={() => go(p.id)}
+                          className={`w-full text-left px-3 py-2 rounded-lg flex items-center gap-2 ${
+                            p.id === tab ? "bg-white/15 text-amber-200" : "hover:bg-white/10"
+                          }`}
+                        >
+                          <PIcon size={15} /> {p.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </nav>
+      </div>
+
+      {searchOpen && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-start justify-center pt-24 px-4" onMouseDown={() => setSearchOpen(false)}>
+          <div className="w-full max-w-lg rounded-2xl bg-white shadow-2xl overflow-hidden" onMouseDown={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-2 px-4 border-b border-neutral-200">
+              <Search size={16} className="text-neutral-400" />
+              <input
+                ref={searchRef}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={onSearchKey}
+                placeholder="Go to a page…"
+                className="flex-1 h-12 outline-none text-sm"
+              />
+              <button onClick={() => setSearchOpen(false)} className="text-neutral-400 hover:text-neutral-700" aria-label="Close search"><X size={16} /></button>
+            </div>
+            <div className="max-h-80 overflow-y-auto p-2">
+              {results.length === 0 && <div className="px-3 py-6 text-center text-sm text-neutral-500">No page matches “{query}”.</div>}
+              {results.map((t, i) => {
+                const Icon = t.icon;
+                return (
+                  <button
+                    key={t.id}
+                    onClick={() => go(t.id)}
+                    onMouseEnter={() => setCursor(i)}
+                    className={`w-full text-left px-3 py-2.5 rounded-lg flex items-center gap-2 text-sm ${i === cursor ? "bg-red-50 text-red-700" : "text-neutral-700"}`}
+                  >
+                    <Icon size={15} /> {t.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+    </header>
+  );
+}
 
 // ---------- QUOTATION ----------
 // Machine-hour-rate master list (the dropdown in the MHR section). Seeded with
@@ -2220,6 +2489,14 @@ export default function NovaOps() {
     }
   }, [loading, permissions]);
 
+  // Bell notifications: low stock + material requests waiting for approval.
+  const lowStockCount = inventory.filter((i) => Number(i.quantity) <= Number(i.reorderLevel || 0)).length;
+  const pendingRequestCount = materialRequests.filter((r) => r.status === "Pending").length;
+  const alerts = [
+    lowStockCount > 0 && { id: "low", tab: "inventory", text: `${lowStockCount} inventory item${lowStockCount === 1 ? " is" : "s are"} at or below reorder level` },
+    pendingRequestCount > 0 && { id: "req", tab: "inventory", text: `${pendingRequestCount} material request${pendingRequestCount === 1 ? " is" : "s are"} pending` },
+  ].filter(Boolean).filter((a) => visibleTabs.some((t) => t.id === a.tab));
+
   if (loading) {
     return (
       <div className="flex items-center justify-center h-96 text-neutral-400 gap-2">
@@ -2258,51 +2535,19 @@ export default function NovaOps() {
           }}
         />
       </div>
-      <div className="relative z-10 max-w-7xl mx-auto px-4 py-6 flex gap-6 items-start">
-        <aside className="w-64 shrink-0 sticky top-6">
-          <div className="mb-5 px-1">
-            <div className="text-xs font-bold tracking-widest text-red-600 uppercase">
-              NOVA
-            </div>
-            <h1 className="text-xl font-bold text-neutral-900">
-              Operations Dashboard
-            </h1>
-          </div>
-          <div className="mb-3 px-1 flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <div className="text-xs font-semibold text-neutral-700 truncate">{session?.user?.email}</div>
-              <div className="text-[11px] text-neutral-400">{isAdmin ? "Admin" : "Restricted access"}</div>
-            </div>
-            <button
-              onClick={signOut}
-              title="Sign out"
-              className="shrink-0 text-neutral-400 hover:text-red-600 transition p-1.5 rounded-lg hover:bg-neutral-100"
-            >
-              <LogOut size={16} />
-            </button>
-          </div>
-          <nav className="flex flex-col gap-1 bg-white border border-neutral-200 rounded-2xl p-2">
-            {visibleTabs.map((t) => {
-              const Icon = t.icon;
-              const active = tab === t.id;
-              return (
-                <button
-                  key={t.id}
-                  onClick={() => setTab(t.id)}
-                  className={`flex items-center gap-2 text-sm font-semibold px-3 py-2.5 rounded-xl transition text-left ${
-                    active
-                      ? "bg-red-600 text-white shadow-sm"
-                      : "text-neutral-500 hover:text-neutral-900 hover:bg-neutral-100"
-                  }`}
-                >
-                  <Icon size={16} /> {t.label}
-                </button>
-              );
-            })}
-          </nav>
-        </aside>
+      <div className="relative z-10 max-w-7xl mx-auto px-4 pb-6 pt-3">
+        <AppHeader
+          visibleTabs={visibleTabs}
+          tab={tab}
+          setTab={setTab}
+          session={session}
+          permissions={permissions}
+          isAdmin={isAdmin}
+          signOut={signOut}
+          alerts={alerts}
+        />
 
-        <main className="flex-1 min-w-0">
+        <main className="min-w-0">
         {visibleTabs.length === 0 && (
           <div className="bg-white border border-neutral-200 rounded-2xl p-8 text-center">
             <p className="text-sm text-neutral-500">
@@ -2554,6 +2799,8 @@ function Overview({ inventory, attendance, employees, finance, orders, payments 
     (o) => o.status !== "Delivered" && o.status !== "Cancelled"
   ).length;
   const pendingPayable = payments
+    .filter((p) => p.type === "Payable" && p.status !== "Paid")
+    .reduce((s, p) => s + Number(p.amount || 0), 0);
   const pendingReceivable = payments
     .filter((p) => p.type === "Receivable" && clientPaymentStatus(p) !== "Paid")
     .reduce((s, p) => s + (Number(p.amount || 0) - paymentReceived(p)), 0);
