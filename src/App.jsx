@@ -2891,35 +2891,49 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
     const el = tableScrollRef.current;
     return el ? Math.max(0, el.scrollWidth - el.clientWidth) : 0;
   };
+  // No "syncing" flag: browsers fire scroll events a frame AFTER scrollLeft is set,
+  // so a flag that is cleared immediately never blocks the echo and the two bars
+  // fight each other. Instead each handler only writes when the other bar is
+  // genuinely out of position (tolerance for fractional pixels on zoomed screens).
   const onTopScroll = () => {
-    if (syncingRef.current || !tableScrollRef.current || !topScrollRef.current) return;
-    syncingRef.current = true;
-    tableScrollRef.current.scrollLeft = topScrollRef.current.scrollLeft - maxScrollX();
-    syncingRef.current = false;
+    const main = tableScrollRef.current, top = topScrollRef.current;
+    if (!main || !top) return;
+    const target = top.scrollLeft - maxScrollX();
+    if (Math.abs(main.scrollLeft - target) > 1) main.scrollLeft = target;
   };
   const onTableScroll = () => {
-    if (syncingRef.current || !tableScrollRef.current || !topScrollRef.current) return;
-    syncingRef.current = true;
-    topScrollRef.current.scrollLeft = tableScrollRef.current.scrollLeft + maxScrollX();
-    syncingRef.current = false;
+    const main = tableScrollRef.current, top = topScrollRef.current;
+    if (!main || !top) return;
+    const target = main.scrollLeft + maxScrollX();
+    if (Math.abs(top.scrollLeft - target) > 1) top.scrollLeft = target;
   };
   useLayoutEffect(() => {
-    const fit = () => {
-      if (topSpacerRef.current && tableRef.current) {
-        topSpacerRef.current.style.width = `${tableRef.current.scrollWidth}px`;
-      }
-      // Start at the left edge so Date / Material are the first columns seen.
-      if (tableScrollRef.current) tableScrollRef.current.scrollLeft = -maxScrollX();
-      if (topScrollRef.current) topScrollRef.current.scrollLeft = 0;
+    const main = tableScrollRef.current, top = topScrollRef.current, tbl = tableRef.current, spacer = topSpacerRef.current;
+    if (!main || !top || !tbl || !spacer) return undefined;
+    // Make the top bar exactly as wide as the table's visible area: the table's own
+    // vertical scrollbar (on the left) eats some width, so indent the top bar by the
+    // same amount and give its content the table's full width. Both bars then have
+    // identical track length and scroll range, so thumbs move 1:1.
+    const layout = () => {
+      top.style.marginLeft = `${Math.max(0, main.offsetWidth - main.clientWidth)}px`;
+      spacer.style.width = `${tbl.offsetWidth}px`;
+      top.scrollLeft = main.scrollLeft + maxScrollX(); // re-align after any size change
     };
-    fit();
-    const onResize = () => {
-      if (topSpacerRef.current && tableRef.current) {
-        topSpacerRef.current.style.width = `${tableRef.current.scrollWidth}px`;
-      }
+    layout();
+    // Start at the left edge so Date / Material are the first columns seen.
+    main.scrollLeft = -maxScrollX();
+    top.scrollLeft = 0;
+    let ro;
+    if (typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(layout);
+      ro.observe(main);
+      ro.observe(tbl);
+    }
+    window.addEventListener("resize", layout);
+    return () => {
+      if (ro) ro.disconnect();
+      window.removeEventListener("resize", layout);
     };
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
   }, []);
   const [fulfillingRequestId, setFulfillingRequestId] = useState(null);
   const [manage, setManage] = useState(null); // "categories" | "units" while a Manage window is open
@@ -3225,7 +3239,7 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
       `}</style>
       <div className="bg-white border border-neutral-200 rounded-2xl overflow-hidden">
         {/* Horizontal scrollbar on TOP, synced with the table below */}
-        <div ref={topScrollRef} onScroll={onTopScroll} className="nova-inv-scroll" style={{ overflowX: "auto", overflowY: "hidden", height: 14 }}>
+        <div ref={topScrollRef} onScroll={onTopScroll} className="nova-inv-scroll" style={{ overflowX: "auto", overflowY: "hidden", height: 18 }}>
           <div ref={topSpacerRef} style={{ height: 1 }} />
         </div>
         {/* Vertical scrollbar on the LEFT; header row stays frozen while rows scroll */}
