@@ -2,7 +2,7 @@ import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from "re
 import * as XLSX from "xlsx";
 import {
   LayoutDashboard, Package, Users, CalendarCheck, Wallet, Briefcase,
-  CreditCard, Plus, Trash2, AlertTriangle, X, Loader2, Pencil, Truck, Printer, Receipt, ShieldCheck, Boxes, Search, Building2, Workflow, ArrowRight, ArrowLeft, FileSpreadsheet, ArrowUpDown, Lock, LogOut, ClipboardList, FileText, Upload, CheckCircle2, Download, MessageCircle, CalendarDays, Mail, Send, Clock, XCircle, Info, Trophy, Bell, HelpCircle, ChevronDown, ChevronRight, MoreHorizontal, Settings, BarChart3, Coffee, Layers, ShoppingCart, ArrowLeftRight, SlidersHorizontal, PackagePlus, PackageMinus
+  CreditCard, Plus, Trash2, AlertTriangle, X, Loader2, Pencil, Truck, Printer, Receipt, ShieldCheck, Boxes, Search, Building2, Workflow, ArrowRight, ArrowLeft, FileSpreadsheet, ArrowUpDown, Lock, LogOut, ClipboardList, FileText, Upload, CheckCircle2, Download, MessageCircle, CalendarDays, Mail, Send, Clock, XCircle, Info, Trophy
 } from "lucide-react";
 import { supabase } from "./supabaseClient.js";
 import { useAuth } from "./auth/AuthContext.jsx";
@@ -686,227 +686,6 @@ const ALL_TABS = [
   { id: "partyReg", label: "Client / Vendor Registration", icon: Building2 },
   { id: "legal", label: "Legal Documents", icon: ShieldCheck },
 ];
-
-// ---------- TOP HEADER + NAV ----------
-// Every tab is its own button in the nav bar (no sub-menus). The list comes
-// from visibleTabs, so a restricted user only sees the tabs they're allowed.
-const NAVY = "linear-gradient(135deg,#0a1630 0%,#12264d 55%,#0d1b3a 100%)";
-const GOLD = "linear-gradient(180deg,#f8d189 0%,#e8a841 100%)";
-
-function NovaMark() {
-  return (
-    <svg width="34" height="30" viewBox="0 0 34 30" aria-hidden="true">
-      <path d="M2 28 L15 2 L19 10 L9 28 Z" fill="#e8a841" />
-      <path d="M13 28 L22 10 L32 28 Z" fill="#f8d189" />
-    </svg>
-  );
-}
-
-function AppHeader({ visibleTabs, tab, setTab, session, permissions, isAdmin, signOut, alerts }) {
-  const [menu, setMenu] = useState(null); // "bell" | "help" | "user"
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const [cursor, setCursor] = useState(0);
-  const rootRef = useRef(null);
-  const searchRef = useRef(null);
-
-  const results = visibleTabs.filter((t) => t.label.toLowerCase().includes(query.trim().toLowerCase()));
-
-  const go = (id) => {
-    setTab(id);
-    setMenu(null);
-    setSearchOpen(false);
-    setQuery("");
-  };
-
-  // Ctrl/Cmd+K opens search; Esc closes whatever is open; outside click closes menus.
-  useEffect(() => {
-    const onKey = (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        setMenu(null);
-        setSearchOpen(true);
-      } else if (e.key === "Escape") {
-        setMenu(null);
-        setSearchOpen(false);
-      }
-    };
-    const onDown = (e) => {
-      if (rootRef.current && !rootRef.current.contains(e.target)) setMenu(null);
-    };
-    document.addEventListener("keydown", onKey);
-    document.addEventListener("mousedown", onDown);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("mousedown", onDown);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (searchOpen) searchRef.current?.focus();
-  }, [searchOpen]);
-  useEffect(() => setCursor(0), [query]);
-
-  const onSearchKey = (e) => {
-    if (e.key === "ArrowDown") { e.preventDefault(); setCursor((c) => Math.min(c + 1, results.length - 1)); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); setCursor((c) => Math.max(c - 1, 0)); }
-    else if (e.key === "Enter" && results[cursor]) go(results[cursor].id);
-  };
-
-  const displayName = permissions?.display_name || (session?.user?.email || "").split("@")[0] || "User";
-  const initials = displayName.split(/[\s._-]+/).filter(Boolean).slice(0, 2).map((s) => s[0].toUpperCase()).join("") || "U";
-  const iconBtn = "relative h-9 w-9 rounded-full flex items-center justify-center text-slate-200 hover:bg-white/10 transition";
-  const panel = "absolute right-0 top-full mt-2 z-50 rounded-xl border border-white/10 shadow-xl text-sm text-slate-100";
-  const panelBg = { background: "#0f2044" };
-
-  return (
-    <header ref={rootRef} className="sticky top-3 z-40 mb-5">
-      <div className="relative rounded-2xl overflow-hidden shadow-lg" style={{ background: NAVY }}>
-        {/* faint gold sweep behind the bar */}
-        <svg className="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 1200 120" preserveAspectRatio="none" aria-hidden="true">
-          <path d="M300 120 C520 10 760 90 1200 20" fill="none" stroke="#e8a841" strokeOpacity="0.35" strokeWidth="1.2" />
-          <path d="M340 120 C560 30 780 100 1200 40" fill="none" stroke="#f8d189" strokeOpacity="0.2" strokeWidth="1" />
-          <path d="M380 120 C600 50 800 110 1200 60" fill="none" stroke="#e8a841" strokeOpacity="0.15" strokeWidth="1" />
-        </svg>
-
-        {/* row 1: brand, search, utilities */}
-        <div className="relative flex flex-wrap items-center gap-x-4 gap-y-3 px-5 pt-4 pb-3">
-          <button onClick={() => go(visibleTabs[0]?.id || "overview")} className="flex items-center gap-2 text-left" title="Go to home">
-            <NovaMark />
-            <span className="text-3xl font-semibold tracking-wide text-white leading-none">NOVA</span>
-          </button>
-          <div className="hidden md:block border-l border-white/20 pl-4">
-            <div className="text-base font-semibold text-white leading-tight">Enterprise Resource Planning (ERP)</div>
-            <div className="text-xs text-slate-300">Operations • Projects • Finance • People</div>
-          </div>
-
-          <div className="ml-auto flex items-center gap-2">
-            <button
-              onClick={() => { setMenu(null); setSearchOpen(true); }}
-              className="flex items-center gap-2 h-9 w-56 lg:w-64 px-3 rounded-lg border border-white/15 bg-white/5 text-sm text-slate-300 hover:bg-white/10 transition"
-            >
-              <Search size={15} />
-              <span className="flex-1 text-left">Search anything…</span>
-              <kbd className="text-[11px] text-slate-300">Ctrl + K</kbd>
-            </button>
-
-            <div className="relative">
-              <button className={iconBtn} onClick={() => setMenu(menu === "bell" ? null : "bell")} aria-label="Notifications">
-                <Bell size={18} />
-                {alerts.length > 0 && (
-                  <span className="absolute top-0.5 right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center">
-                    {alerts.length}
-                  </span>
-                )}
-              </button>
-              {menu === "bell" && (
-                <div className={`${panel} w-72 p-2`} style={panelBg}>
-                  {alerts.length === 0 ? (
-                    <div className="px-3 py-4 text-slate-300">Nothing needs your attention.</div>
-                  ) : alerts.map((a) => (
-                    <button key={a.id} onClick={() => go(a.tab)} className="w-full text-left px-3 py-2 rounded-lg hover:bg-white/10 flex items-start gap-2">
-                      <AlertTriangle size={15} className="mt-0.5 text-amber-300 shrink-0" />
-                      <span>{a.text}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="relative">
-              <button className={iconBtn} onClick={() => setMenu(menu === "help" ? null : "help")} aria-label="Help">
-                <HelpCircle size={18} />
-              </button>
-              {menu === "help" && (
-                <div className={`${panel} w-72 p-3 space-y-2`} style={panelBg}>
-                  <div className="font-semibold">Quick tips</div>
-                  <div className="text-slate-300">Press <kbd className="px-1 rounded bg-white/10">Ctrl + K</kbd> to jump to any page.</div>
-                  <div className="text-slate-300">The bell lists low stock and pending material requests.</div>
-                </div>
-              )}
-            </div>
-
-            <div className="relative ml-1">
-              <button onClick={() => setMenu(menu === "user" ? null : "user")} className="flex items-center gap-2 pl-1 pr-2 py-1 rounded-full hover:bg-white/10 transition">
-                <span className="h-8 w-8 rounded-full bg-white text-[#12264d] text-xs font-bold flex items-center justify-center">{initials}</span>
-                <span className="hidden sm:block text-left leading-tight">
-                  <span className="block text-sm font-semibold text-white">{displayName}</span>
-                  <span className="block text-[11px] text-slate-300">{isAdmin ? "Admin" : "Restricted access"}</span>
-                </span>
-                <ChevronDown size={14} className="text-slate-300" />
-              </button>
-              {menu === "user" && (
-                <div className={`${panel} w-56 p-2`} style={panelBg}>
-                  <div className="px-3 py-2 text-xs text-slate-300 truncate">{session?.user?.email}</div>
-                  <button onClick={signOut} className="w-full text-left px-3 py-2 rounded-lg hover:bg-white/10 flex items-center gap-2">
-                    <LogOut size={15} /> Sign out
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* row 2: nav buttons */}
-        <nav className="relative mx-3 mb-3 rounded-xl border border-white/10 bg-black/20 p-1.5 flex flex-wrap items-center gap-1" aria-label="Main">
-          {visibleTabs.map((t) => {
-            const Icon = t.icon;
-            const active = t.id === tab;
-            return (
-              <button
-                key={t.id}
-                onClick={() => go(t.id)}
-                aria-current={active ? "page" : undefined}
-                className={`flex items-center gap-2 h-9 px-3 rounded-lg text-sm font-semibold whitespace-nowrap transition ${
-                  active ? "text-[#2a1c05] shadow" : "text-slate-100 hover:bg-white/10"
-                }`}
-                style={active ? { background: GOLD } : undefined}
-              >
-                <Icon size={16} />
-                {t.label}
-              </button>
-            );
-          })}
-        </nav>
-      </div>
-
-      {searchOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-start justify-center pt-24 px-4" onMouseDown={() => setSearchOpen(false)}>
-          <div className="w-full max-w-lg rounded-2xl bg-white shadow-2xl overflow-hidden" onMouseDown={(e) => e.stopPropagation()}>
-            <div className="flex items-center gap-2 px-4 border-b border-neutral-200">
-              <Search size={16} className="text-neutral-400" />
-              <input
-                ref={searchRef}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={onSearchKey}
-                placeholder="Go to a page…"
-                className="flex-1 h-12 outline-none text-sm"
-              />
-              <button onClick={() => setSearchOpen(false)} className="text-neutral-400 hover:text-neutral-700" aria-label="Close search"><X size={16} /></button>
-            </div>
-            <div className="max-h-80 overflow-y-auto p-2">
-              {results.length === 0 && <div className="px-3 py-6 text-center text-sm text-neutral-500">No page matches “{query}”.</div>}
-              {results.map((t, i) => {
-                const Icon = t.icon;
-                return (
-                  <button
-                    key={t.id}
-                    onClick={() => go(t.id)}
-                    onMouseEnter={() => setCursor(i)}
-                    className={`w-full text-left px-3 py-2.5 rounded-lg flex items-center gap-2 text-sm ${i === cursor ? "bg-red-50 text-red-700" : "text-neutral-700"}`}
-                  >
-                    <Icon size={15} /> {t.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
-    </header>
-  );
-}
 
 // ---------- QUOTATION ----------
 // Machine-hour-rate master list (the dropdown in the MHR section). Seeded with
@@ -2441,14 +2220,6 @@ export default function NovaOps() {
     }
   }, [loading, permissions]);
 
-  // Bell notifications: low stock + material requests waiting for approval.
-  const lowStockCount = inventory.filter((i) => Number(i.quantity) <= Number(i.reorderLevel || 0)).length;
-  const pendingRequestCount = materialRequests.filter((r) => r.status === "Pending").length;
-  const alerts = [
-    lowStockCount > 0 && { id: "low", tab: "inventory", text: `${lowStockCount} inventory item${lowStockCount === 1 ? " is" : "s are"} at or below reorder level` },
-    pendingRequestCount > 0 && { id: "req", tab: "inventory", text: `${pendingRequestCount} material request${pendingRequestCount === 1 ? " is" : "s are"} pending` },
-  ].filter(Boolean).filter((a) => visibleTabs.some((t) => t.id === a.tab));
-
   if (loading) {
     return (
       <div className="flex items-center justify-center h-96 text-neutral-400 gap-2">
@@ -2487,19 +2258,51 @@ export default function NovaOps() {
           }}
         />
       </div>
-      <div className="relative z-10 max-w-7xl mx-auto px-4 pb-6 pt-3">
-        <AppHeader
-          visibleTabs={visibleTabs}
-          tab={tab}
-          setTab={setTab}
-          session={session}
-          permissions={permissions}
-          isAdmin={isAdmin}
-          signOut={signOut}
-          alerts={alerts}
-        />
+      <div className="relative z-10 max-w-7xl mx-auto px-4 py-6 flex gap-6 items-start">
+        <aside className="w-64 shrink-0 sticky top-6">
+          <div className="mb-5 px-1">
+            <div className="text-xs font-bold tracking-widest text-red-600 uppercase">
+              NOVA
+            </div>
+            <h1 className="text-xl font-bold text-neutral-900">
+              Operations Dashboard
+            </h1>
+          </div>
+          <div className="mb-3 px-1 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-neutral-700 truncate">{session?.user?.email}</div>
+              <div className="text-[11px] text-neutral-400">{isAdmin ? "Admin" : "Restricted access"}</div>
+            </div>
+            <button
+              onClick={signOut}
+              title="Sign out"
+              className="shrink-0 text-neutral-400 hover:text-red-600 transition p-1.5 rounded-lg hover:bg-neutral-100"
+            >
+              <LogOut size={16} />
+            </button>
+          </div>
+          <nav className="flex flex-col gap-1 bg-white border border-neutral-200 rounded-2xl p-2">
+            {visibleTabs.map((t) => {
+              const Icon = t.icon;
+              const active = tab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  onClick={() => setTab(t.id)}
+                  className={`flex items-center gap-2 text-sm font-semibold px-3 py-2.5 rounded-xl transition text-left ${
+                    active
+                      ? "bg-red-600 text-white shadow-sm"
+                      : "text-neutral-500 hover:text-neutral-900 hover:bg-neutral-100"
+                  }`}
+                >
+                  <Icon size={16} /> {t.label}
+                </button>
+              );
+            })}
+          </nav>
+        </aside>
 
-        <main className="min-w-0">
+        <main className="flex-1 min-w-0">
         {visibleTabs.length === 0 && (
           <div className="bg-white border border-neutral-200 rounded-2xl p-8 text-center">
             <p className="text-sm text-neutral-500">
@@ -2751,8 +2554,6 @@ function Overview({ inventory, attendance, employees, finance, orders, payments 
     (o) => o.status !== "Delivered" && o.status !== "Cancelled"
   ).length;
   const pendingPayable = payments
-    .filter((p) => p.type === "Payable" && p.status !== "Paid")
-    .reduce((s, p) => s + Number(p.amount || 0), 0);
   const pendingReceivable = payments
     .filter((p) => p.type === "Receivable" && clientPaymentStatus(p) !== "Paid")
     .reduce((s, p) => s + (Number(p.amount || 0) - paymentReceived(p)), 0);
@@ -3303,103 +3104,39 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
     </th>
   );
 
-  // ---------- redesigned view (same data + handlers as before) ----------
-  const [asOf, setAsOf] = useState(todayISO());
-  const [menu, setMenu] = useState(null); // { id, top, right }
-  const [mvKind, setMvKind] = useState(null); // "receipt" | "issue" | "adjust"
-  const [mvForm, setMvForm] = useState({ itemId: "", qty: "", date: todayISO(), vendor: "", projectId: "", direction: "add" });
-  const [mvError, setMvError] = useState("");
-
-  const asOfMonth = monthKey(asOf);
-  const valueOf = (i) => Number(i.quantity || 0) * Number(i.unitCost || 0);
-  // Items only keep their most recent movement, so the month cards reflect each item's last movement.
-  const monthPurchases = items.filter((i) => i.lastTxnType === "Purchase" && monthKey(i.lastTxnDate) === asOfMonth).reduce((n, i) => n + valueOf(i), 0);
-  const monthIssues = items.filter((i) => i.lastTxnType === "Issue" && monthKey(i.lastTxnDate) === asOfMonth).reduce((n, i) => n + valueOf(i), 0);
-
-  const GROUP_COLORS = ["#22c55e", "#2563eb", "#f59e0b", "#8b5cf6", "#06b6d4"];
-  const groupCounts = Object.entries(items.reduce((o, i) => { const k = i.category || "Uncategorised"; o[k] = (o[k] || 0) + 1; return o; }, {})).sort((x, y) => y[1] - x[1]);
-  const topGroups = groupCounts.slice(0, 4).map(([name, n], idx) => ({ name, n, color: GROUP_COLORS[idx], filterable: name !== "Uncategorised" }));
-  const othersN = groupCounts.slice(4).reduce((n, [, c]) => n + c, 0);
-  const groupRows = othersN > 0 ? [...topGroups, { name: "Others", n: othersN, color: GROUP_COLORS[4], filterable: false }] : topGroups;
-  const gPct = (n) => (items.length ? Math.round((n / items.length) * 100) : 0);
-  const DR = 54, DC = 2 * Math.PI * DR;
-  let dOff = 0;
-
-  // last 6 months up to the chosen month: value of items whose last movement is on/before that month
-  const trendMonths = Array.from({ length: 6 }, (_, k) => {
-    const [yy, mm] = asOfMonth.split("-").map(Number);
-    const d = new Date(yy, mm - 1 - (5 - k), 1);
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-    return { key, label: d.toLocaleDateString("en-US", { month: "short" }) };
-  }).map((mo) => ({ ...mo, value: items.filter((i) => !i.lastTxnDate || monthKey(String(i.lastTxnDate)) <= mo.key).reduce((n, i) => n + valueOf(i), 0) }));
-  const trendMax = Math.max(1, ...trendMonths.map((t) => t.value));
-  const shortMoney = (n) => (n >= 1e7 ? `₹${(n / 1e7).toFixed(2)}Cr` : n >= 1e5 ? `₹${(n / 1e5).toFixed(2)}L` : n >= 1e3 ? `₹${(n / 1e3).toFixed(1)}K` : fmt(n));
-
-  const glass = "bg-white/75 backdrop-blur border border-white/70 rounded-2xl shadow-[0_8px_30px_rgba(30,41,90,0.08)]";
-  const pillBtn = "h-10 px-4 rounded-xl border border-neutral-200 bg-white shadow-sm text-sm font-semibold text-neutral-700 hover:bg-neutral-50 inline-flex items-center gap-2 transition";
-  const statusPill = { in: "bg-emerald-100 text-emerald-700", low: "bg-amber-100 text-amber-700", out: "bg-red-100 text-red-700" };
-
-  const openMovement = (kind) => {
-    setMvKind(kind); setMvError("");
-    setMvForm({ itemId: "", qty: "", date: todayISO(), vendor: "", projectId: "", direction: "add" });
-  };
-  const applyMovement = () => {
-    const item = items.find((i) => i.id === mvForm.itemId);
-    const qty = Number(mvForm.qty);
-    if (!item) return setMvError("Choose an item.");
-    if (!(qty > 0)) return setMvError("Enter a quantity greater than 0.");
-    const delta = mvKind === "receipt" ? qty : mvKind === "issue" ? -qty : mvForm.direction === "reduce" ? -qty : qty;
-    const next = Number(item.quantity || 0) + delta;
-    if (next < 0) return setMvError(`Only ${item.quantity} ${item.unit || ""} in stock — this would go below zero.`);
-    const patch = { quantity: next };
-    if (mvKind === "receipt") Object.assign(patch, { lastTxnDate: mvForm.date, lastTxnType: "Purchase", ...(mvForm.vendor ? { vendor: mvForm.vendor } : {}) });
-    if (mvKind === "issue") Object.assign(patch, { lastTxnDate: mvForm.date, lastTxnType: "Issue", ...(mvForm.projectId ? { projectId: mvForm.projectId } : {}) });
-    setItems(items.map((i) => (i.id === item.id ? { ...i, ...patch } : i)));
-    // keep a linked OpEx entry's quantity/amount in step, same as editing the item does
-    setEntries((prev) => prev.map((e) => (e.inventoryItemId === item.id ? { ...e, units: next, amount: Number(item.unitCost || 0) * next } : e)));
-    setMvKind(null);
-  };
-  const exportRegister = () =>
-    exportExcel(sortedItems, [
-      { label: "Date", value: (i) => formatDateDMY(i.lastTxnDate) },
-      { label: "Material", value: (i) => i.name },
-      { label: "Unit", value: (i) => i.unit },
-      { label: "Stockgroup", value: (i) => i.category },
-      { label: "Opening Balance/Purchase/Issue", value: (i) => i.lastTxnType },
-      { label: "Qty", value: (i) => i.quantity },
-      { label: "Unit Cost", value: (i) => i.unitCost },
-      { label: "Total Value", value: (i) => valueOf(i) },
-      { label: "Vendor", value: (i) => i.vendor },
-      { label: "Project ID", value: (i) => i.projectId },
-      { label: "Status", value: (i) => stockStatus(i).label },
-    ], `Inventory-Register-${todayISO()}`, "Inventory");
-  const menuItem = menu ? items.find((i) => i.id === menu.id) : null;
-
   return (
     <div className="space-y-4">
-      {/* page header */}
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div className="flex items-center gap-3">
-          <div className="h-12 w-12 rounded-2xl bg-white shadow flex items-center justify-center text-amber-600"><Package size={26} /></div>
-          <div>
-            <h2 className="text-2xl font-bold text-neutral-900 leading-tight">Inventory / Stock Management</h2>
-            <p className="text-sm text-neutral-500">Track stock levels, material movement and valuation</p>
-          </div>
+      <div className="flex justify-between items-end flex-wrap gap-3">
+        <div>
+          <div className="text-[11px] font-semibold text-neutral-400 uppercase tracking-wide mb-0.5">Catalogue</div>
+          <h2 className="font-serif font-bold text-2xl text-neutral-900">Inventory / Stock</h2>
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <input type="date" title="Month used for the purchases / issues cards" value={asOf} max={todayISO()} onChange={(e) => e.target.value && setAsOf(e.target.value)}
-            className="h-10 rounded-xl border border-neutral-200 bg-white px-3 text-sm font-medium shadow-sm focus:outline-none focus:ring-2 focus:ring-amber-400" />
-          <button onClick={() => { setPrintTitle("Inventory-Register"); setPrintContent(<InventoryPrintLayout items={filteredItems} company={company} />); }} className={pillBtn}>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => {
+              setPrintTitle("Inventory-Register");
+              setPrintContent(<InventoryPrintLayout items={filteredItems} company={company} />);
+            }}
+            className="inline-flex items-center gap-1.5 bg-white border border-neutral-300 hover:border-red-400 text-sm font-semibold px-4 py-2 rounded-full transition"
+          >
             <Printer size={16} /> Download PDF
           </button>
-          <button onClick={downloadInventoryTemplate} className={pillBtn}><Download size={16} /> Template</button>
-          <label className={`${pillBtn} cursor-pointer`}>
+          <button
+            onClick={downloadInventoryTemplate}
+            className="inline-flex items-center gap-1.5 bg-white border border-neutral-300 hover:border-red-400 text-sm font-semibold px-4 py-2 rounded-full transition"
+          >
+            <Download size={16} /> Template
+          </button>
+          <label className="inline-flex items-center gap-1.5 bg-white border border-neutral-300 hover:border-red-400 text-sm font-semibold px-4 py-2 rounded-full transition cursor-pointer">
             {importing ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}
             {importing ? "Importing…" : "Import Excel"}
             <input type="file" accept=".xlsx,.xls,.csv" className="hidden" disabled={importing} onChange={handleImportFile} />
           </label>
-          <button onClick={openAdd} className="h-10 px-5 rounded-xl text-sm font-semibold text-white shadow flex items-center gap-1.5" style={{ background: "linear-gradient(180deg,#d9992f 0%,#8f5c14 100%)" }}>
-            <Plus size={16} /> Add Item
+          <button
+            onClick={openAdd}
+            className="inline-flex items-center gap-1.5 bg-red-600 hover:bg-red-700 text-white text-sm font-semibold pl-3 pr-4 py-2 rounded-full transition"
+          >
+            <Plus size={16} /> Add item
           </button>
         </div>
       </div>
@@ -3428,29 +3165,14 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
         )
       )}
 
-      {/* stat cards */}
-      <div className="grid grid-cols-2 xl:grid-cols-5 gap-3">
-        {[
-          { label: "Total Inventory Value", n: fmt(totalInventoryValue), sub: `${items.length} SKUs tracked`, icon: Boxes, grad: "from-blue-50 to-white", ic: "text-blue-600" },
-          { label: "Total Stock Items", n: items.length, icon: Package, grad: "from-emerald-50 to-white", ic: "text-emerald-600" },
-          { label: "Low Stock Alerts", n: lowStockCount, icon: Bell, grad: "from-violet-50 to-white", ic: "text-violet-600", red: lowStockCount > 0 },
-          { label: "This Month Purchases", n: fmt(monthPurchases), icon: ShoppingCart, grad: "from-amber-50 to-white", ic: "text-amber-600" },
-          { label: "This Month Issues", n: fmt(monthIssues), icon: ArrowLeftRight, grad: "from-sky-50 to-white", ic: "text-sky-600" },
-        ].map((c) => {
-          const CI = c.icon;
-          return (
-            <div key={c.label} className={`rounded-2xl border border-white/70 shadow-[0_8px_30px_rgba(30,41,90,0.08)] p-4 bg-gradient-to-br ${c.grad}`}>
-              <div className="flex items-center gap-3">
-                <div className={`h-11 w-11 shrink-0 rounded-xl bg-white/80 shadow-sm flex items-center justify-center ${c.ic}`}><CI size={22} /></div>
-                <div className="min-w-0">
-                  <div className={`text-2xl font-bold leading-none truncate ${c.red ? "text-red-600" : "text-neutral-900"}`}>{c.n}</div>
-                  <div className="text-sm text-neutral-600 mt-1">{c.label}</div>
-                  {c.sub && <div className="text-[11px] text-neutral-400">{c.sub}</div>}
-                </div>
-              </div>
-            </div>
-          );
-        })}
+      <div className="grid grid-cols-2 gap-4">
+        <Card label="Inventory Value" value={fmt(totalInventoryValue)} sub={`${items.length} SKUs tracked`} />
+        <Card
+          label="Low Stock Alerts"
+          value={lowStockCount}
+          tone={lowStockCount ? "danger" : "good"}
+          sub={lowStockCount ? "Items at or below reorder level" : "All items healthy"}
+        />
       </div>
 
       {pendingRequests.length > 0 && (
@@ -3481,107 +3203,60 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
         </div>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-[340px_minmax(0,1fr)] items-start">
-        {/* ---------- left: group split + value trend ---------- */}
-        <div className="space-y-4">
-          <div className={`${glass} p-4`}>
-            <div className="flex items-center gap-2 font-bold text-neutral-900 mb-3"><Layers size={18} /> Stock by Group</div>
-            {items.length === 0 ? (
-              <p className="text-sm text-neutral-400 py-6 text-center">Add items to see the split by stockgroup.</p>
-            ) : (
-              <div className="flex items-center gap-3">
-                <div className="relative h-36 w-36 shrink-0">
-                  <svg viewBox="0 0 140 140" className="h-full w-full -rotate-90">
-                    <circle cx="70" cy="70" r={DR} fill="none" stroke="#e5e7eb" strokeWidth="18" />
-                    {groupRows.map((g) => {
-                      const len = (g.n / items.length) * DC;
-                      const el = <circle key={g.name} cx="70" cy="70" r={DR} fill="none" stroke={g.color} strokeWidth="18" strokeDasharray={`${len} ${DC - len}`} strokeDashoffset={-dOff} />;
-                      dOff += len;
-                      return el;
-                    })}
-                  </svg>
-                  <div className="absolute inset-0 flex flex-col items-center justify-center"><div className="text-2xl font-bold text-neutral-900">{items.length}</div><div className="text-xs text-neutral-500">Items</div></div>
-                </div>
-                <ul className="flex-1 min-w-0 space-y-1.5 text-sm">
-                  {groupRows.map((g) => (
-                    <li key={g.name}>
-                      <button disabled={!g.filterable} onClick={() => setCategoryFilter(categoryFilter === g.name ? "all" : g.name)} title={g.filterable ? "Filter the register by this group" : undefined}
-                        className={`w-full flex items-center gap-2 rounded-lg px-1.5 py-0.5 text-left ${g.filterable ? "hover:bg-neutral-100" : "cursor-default"} ${categoryFilter === g.name ? "bg-amber-50" : ""}`}>
-                        <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ background: g.color }} />
-                        <span className="flex-1 truncate text-neutral-600">{g.name}</span>
-                        <span className="font-semibold text-neutral-900">{g.n}</span><span className="text-xs text-neutral-400 w-9 text-right">({gPct(g.n)}%)</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </div>
+      <p className="text-xs text-neutral-400">
+        Tick "Send to OpEx" on any item to log it as an operating expense — its cost stays linked, so quantity or unit-cost corrections here update the OpEx entry too.
+      </p>
 
-          <div className={`${glass} p-4`}>
-            <div className="flex items-center gap-2 font-bold text-neutral-900 mb-1"><BarChart3 size={18} /> Stock Value Trend</div>
-            <div className="text-[11px] text-neutral-400 mb-3">Current value of items by their last movement month</div>
-            <div className="flex items-end gap-2 h-36">
-              {trendMonths.map((t, k) => {
-                const last = k === trendMonths.length - 1;
-                return (
-                  <div key={t.key} className="flex-1 flex flex-col items-center justify-end h-full gap-1">
-                    {last && <div className="text-[10px] font-semibold text-white bg-slate-800 rounded px-1.5 py-0.5 whitespace-nowrap">{shortMoney(t.value)}</div>}
-                    <div className="w-full rounded-t-md" style={{ height: `${Math.max(3, (t.value / trendMax) * 100)}%`, background: last ? "linear-gradient(180deg,#2563eb,#1d4ed8)" : "#93c5fd" }} title={`${t.label}: ${fmt(t.value)}`} />
-                  </div>
-                );
-              })}
-            </div>
-            <div className="flex gap-2 mt-1">{trendMonths.map((t) => <div key={t.key} className="flex-1 text-center text-[11px] text-neutral-500">{t.label}</div>)}</div>
-          </div>
+      <div className="flex flex-wrap gap-2">
+        <div className="relative flex-1 min-w-[200px]">
+          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" />
+          <input
+            className={`${inputCls} rounded-full pl-9 w-full`}
+            placeholder="Search material, vendor, project ID…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
         </div>
+        <select className={`${inputCls} rounded-full`} value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>
+          <option value="all">All stockgroups</option>
+          {categories.map((c) => (
+            <option key={c} value={c}>{c}</option>
+          ))}
+        </select>
+        <select className={`${inputCls} rounded-full`} value={stockFilter} onChange={(e) => setStockFilter(e.target.value)}>
+          <option value="all">All stock levels</option>
+          <option value="in">In stock</option>
+          <option value="low">Low stock</option>
+          <option value="out">Out of stock</option>
+        </select>
+      </div>
 
-        {/* ---------- right: register ---------- */}
-        <div className={`${glass} p-4 min-w-0`}>
-          <div className="flex items-center justify-between flex-wrap gap-2 mb-3">
-            <h3 className="text-lg font-bold text-neutral-900 flex items-center gap-2"><ClipboardList size={20} /> Inventory Register <span className="text-sm font-normal text-neutral-500">({sortedItems.length} Items)</span></h3>
-            <div className="flex flex-wrap gap-2">
-              <select className="h-9 rounded-xl border border-neutral-200 bg-white px-3 text-sm" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>
-                <option value="all">All Stockgroups</option>
-                {categories.map((c) => (<option key={c} value={c}>{c}</option>))}
-              </select>
-              <select className="h-9 rounded-xl border border-neutral-200 bg-white px-3 text-sm" value={stockFilter} onChange={(e) => setStockFilter(e.target.value)}>
-                <option value="all">All Stock Levels</option>
-                <option value="in">In stock</option>
-                <option value="low">Low stock</option>
-                <option value="out">Out of stock</option>
-              </select>
-              <div className="relative">
-                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" />
-                <input className="h-9 w-56 rounded-xl border border-neutral-200 bg-white pl-9 pr-3 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400" placeholder="Search material, vendor, project ID…" value={query} onChange={(e) => setQuery(e.target.value)} />
-              </div>
-            </div>
-          </div>
       <style>{`
         .nova-inv-scroll::-webkit-scrollbar { width: 12px; height: 12px; }
-        .nova-inv-scroll::-webkit-scrollbar-track { background: #fffbeb; }
-        .nova-inv-scroll::-webkit-scrollbar-thumb { background: #e8a841; border-radius: 6px; }
-        .nova-inv-scroll { scrollbar-color: #e8a841 #fffbeb; }
+        .nova-inv-scroll::-webkit-scrollbar-track { background: #fef2f2; }
+        .nova-inv-scroll::-webkit-scrollbar-thumb { background: #f87171; border-radius: 6px; }
+        .nova-inv-scroll { scrollbar-color: #f87171 #fef2f2; }
       `}</style>
-      <div className="border border-neutral-100 rounded-xl overflow-hidden bg-white">
+      <div className="bg-white border border-neutral-200 rounded-2xl overflow-hidden">
         {/* Horizontal scrollbar on TOP, synced with the table below */}
         <div ref={topScrollRef} onScroll={onTopScroll} className="nova-inv-scroll" style={{ overflowX: "auto", overflowY: "hidden", height: 18 }}>
           <div ref={topSpacerRef} style={{ height: 1 }} />
         </div>
         {/* Vertical scrollbar on the LEFT; header row stays frozen while rows scroll */}
-        <div ref={tableScrollRef} onScroll={onTableScroll} className="nova-inv-scroll" style={{ maxHeight: 640, minHeight: 320, overflow: "auto", direction: "rtl" }}>
-        <table ref={tableRef} dir="ltr" className="w-full text-sm min-w-[1000px]">
-          <thead className="bg-indigo-50/70 text-neutral-600 text-xs font-semibold sticky top-0 z-10">
+        <div ref={tableScrollRef} onScroll={onTableScroll} className="nova-inv-scroll" style={{ maxHeight: 960, minHeight: 520, overflow: "auto", direction: "rtl" }}>
+        <table ref={tableRef} dir="ltr" className="w-full text-sm min-w-[1320px]">
+          <thead className="bg-red-50 text-red-700 text-xs font-semibold uppercase tracking-wide sticky top-0 z-10">
             <tr>
-              <th className="px-3 py-2.5 text-left w-8">#</th>
               <SortHeader label="Date" sortField="lastTxnDate" />
               <SortHeader label="Material" sortField="name" />
               <SortHeader label="Unit" sortField="unit" />
               <SortHeader label="Stockgroup" sortField="category" />
-              <SortHeader label="Opening Balance" sortField="lastTxnType" />
+              <SortHeader label="Opening Balance/Purchase" sortField="lastTxnType" />
               <SortHeader label="Qty" sortField="quantity" align="right" />
               <SortHeader label="Unit Cost" sortField="unitCost" align="right" />
               <SortHeader label="Total Value" sortField="totalValue" align="right" />
+              <SortHeader label="Vendor" sortField="vendor" />
+              <SortHeader label="Project ID" sortField="projectId" />
               <SortHeader label="Status" sortField="status" />
               <th className="px-4 py-2.5 text-right">Actions</th>
             </tr>
@@ -3589,56 +3264,83 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
           <tbody>
             {sortedItems.length === 0 && (
               <tr>
-                <td colSpan={11} className="px-4 py-10 text-center text-sm text-neutral-400">
+                <td colSpan={12} className="px-4 py-10 text-center text-sm text-neutral-400">
                   {q || categoryFilter !== "all" || stockFilter !== "all"
                     ? "No items match your filters."
                     : "No inventory items yet. Add your first material to start tracking stock."}
                 </td>
               </tr>
             )}
-            {sortedItems.map((item, n) => {
+            {sortedItems.map((item) => {
               const cc = categoryColor(item.category);
               const status = stockStatus(item);
+              const alreadySentToOpex = item.sentToOpex || entries.some((e) => e.inventoryItemId === item.id);
               return (
-                <tr key={item.id} className="border-t border-neutral-100 hover:bg-amber-50/30 transition">
-                  <td className="px-3 py-3 text-neutral-500">{n + 1}</td>
+                <tr key={item.id} className="border-t border-neutral-100 hover:bg-neutral-50/60 transition">
                   <td className="px-4 py-3 text-neutral-500 whitespace-nowrap">{formatDateDMY(item.lastTxnDate)}</td>
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-3">
-                      <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${cc.bg}`}><Package size={16} className={cc.text} /></div>
+                      <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${cc.bg}`}>
+                        <Package size={16} className={cc.text} />
+                      </div>
                       <div>
-                        <div className="font-semibold text-neutral-900 whitespace-nowrap">{item.name}</div>
-                        <div className="text-[11px] text-neutral-400 whitespace-nowrap">
-                          {[item.sku, item.vendor, item.projectId].filter(Boolean).join(" · ") || "—"}
-                        </div>
+                        <div className="font-semibold text-neutral-800 whitespace-nowrap">{item.name}</div>
+                        {item.sku && <div className="text-xs text-neutral-400 font-mono">{item.sku}</div>}
                       </div>
                     </div>
                   </td>
                   <td className="px-4 py-3 text-neutral-600 whitespace-nowrap">{item.unit || "—"}</td>
-                  <td className="px-4 py-3 text-neutral-600 whitespace-nowrap uppercase text-xs">{item.category || "—"}</td>
+                  <td className="px-4 py-3 text-neutral-600 whitespace-nowrap">{item.category || "—"}</td>
                   <td className="px-4 py-3 whitespace-nowrap">
                     {item.lastTxnType ? (
                       <Pill tone={item.lastTxnType === "Issue" ? "red" : item.lastTxnType === "Opening Balance" ? "blue" : "green"}>{item.lastTxnType}</Pill>
-                    ) : (<span className="text-neutral-300">—</span>)}
+                    ) : (
+                      <span className="text-neutral-300">—</span>
+                    )}
                   </td>
                   <td className="px-4 py-3 text-right whitespace-nowrap">
-                    <span className={status.filterValue !== "in" ? "text-red-600 font-bold" : "text-neutral-900 font-bold"}>{item.quantity}</span>
-                  </td>
-                  <td className="px-4 py-3 text-right text-neutral-700 whitespace-nowrap">{fmt(item.unitCost)}</td>
-                  <td className="px-4 py-3 text-right font-bold text-neutral-900 whitespace-nowrap">{fmt(valueOf(item))}</td>
-                  <td className="px-4 py-3 whitespace-nowrap">
-                    <span className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full ${statusPill[status.filterValue]}`}>
-                      <span className="h-1.5 w-1.5 rounded-full bg-current" /> {status.label}
+                    <span className={status.filterValue !== "in" ? "text-red-600 font-semibold" : "text-neutral-800 font-semibold"}>
+                      {item.quantity}
                     </span>
                   </td>
+                  <td className="px-4 py-3 text-right text-neutral-700 whitespace-nowrap">{fmt(item.unitCost)}</td>
+                  <td className="px-4 py-3 text-right font-semibold text-neutral-800 whitespace-nowrap">
+                    {fmt(Number(item.quantity || 0) * Number(item.unitCost || 0))}
+                  </td>
+                  <td className="px-4 py-3 text-neutral-600 whitespace-nowrap">{item.vendor || "—"}</td>
+                  <td className="px-4 py-3 text-xs text-neutral-500 font-mono whitespace-nowrap">{item.projectId || "—"}</td>
+                  <td className="px-4 py-3 whitespace-nowrap">
+                    <Pill tone={status.tone}>{status.label}</Pill>
+                  </td>
                   <td className="px-4 py-3">
-                    <div className="flex items-center justify-end gap-2">
-                      <button onClick={() => openEdit(item)} aria-label={`Edit ${item.name}`} title="Edit" className="h-8 w-8 rounded-lg border border-neutral-200 bg-white flex items-center justify-center text-neutral-600 hover:bg-neutral-50"><Pencil size={14} /></button>
+                    <div className="flex items-center justify-end gap-3 whitespace-nowrap">
+                      {status.filterValue !== "in" && (
+                        <button onClick={() => openEdit(item)} className="text-xs font-semibold text-blue-600 hover:text-blue-700">
+                          Restock
+                        </button>
+                      )}
+                      <button onClick={() => openEdit(item)} className="text-xs font-semibold text-neutral-500 hover:text-neutral-800">
+                        Edit
+                      </button>
                       <button
-                        aria-label="More actions" title="More actions"
-                        onClick={(ev) => { const r = ev.currentTarget.getBoundingClientRect(); setMenu(menu?.id === item.id ? null : { id: item.id, top: r.bottom + 4, right: window.innerWidth - r.right }); }}
-                        className="h-8 w-8 rounded-lg border border-neutral-200 bg-white flex items-center justify-center text-neutral-600 hover:bg-neutral-50"
-                      ><MoreHorizontal size={14} /></button>
+                        onClick={() => {
+                          if (!window.confirm(`Delete "${item.name}" from inventory? This can't be undone.`)) return;
+                          setItems(items.filter((i) => i.id !== item.id));
+                          setEntries((prev) =>
+                            prev.map((e) => (e.inventoryItemId === item.id ? { ...e, fromInventory: false, inventoryItemId: null } : e))
+                          );
+                        }}
+                        className="text-xs font-semibold text-red-600 hover:text-red-700"
+                      >
+                        Delete
+                      </button>
+                      {alreadySentToOpex ? (
+                        <span className="text-[11px] text-emerald-600 font-semibold">✓ OpEx</span>
+                      ) : (
+                        <button onClick={() => sendToOpex(item)} className="text-[11px] font-semibold text-neutral-400 hover:text-red-600">
+                          + OpEx
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -3648,95 +3350,6 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
         </table>
         </div>
       </div>
-      <p className="text-[11px] text-neutral-400 mt-2">Use ⋯ on any row to restock, delete, or send the item to OpEx — its cost stays linked, so quantity or unit-cost corrections here update the OpEx entry too.</p>
-        </div>
-      </div>
-
-      {/* row ⋯ menu (fixed so the scrolling table never clips it) */}
-      {menu && menuItem && (
-        <>
-          <div className="fixed inset-0 z-40" onClick={() => setMenu(null)} />
-          <div className="fixed z-50 w-44 rounded-xl border border-neutral-200 bg-white shadow-lg p-1 text-sm" style={{ top: menu.top, right: menu.right }}>
-            {stockStatus(menuItem).filterValue !== "in" && (
-              <button onClick={() => { setMenu(null); openEdit(menuItem); }} className="w-full text-left px-3 py-2 rounded-lg hover:bg-neutral-100 text-blue-600 font-semibold">Restock</button>
-            )}
-            {menuItem.sentToOpex || entries.some((e) => e.inventoryItemId === menuItem.id) ? (
-              <div className="px-3 py-2 text-emerald-600 font-semibold">✓ Sent to OpEx</div>
-            ) : (
-              <button onClick={() => { setMenu(null); sendToOpex(menuItem); }} className="w-full text-left px-3 py-2 rounded-lg hover:bg-neutral-100 text-neutral-700 font-semibold">Send to OpEx</button>
-            )}
-            <button
-              onClick={() => {
-                const it = menuItem;
-                setMenu(null);
-                if (!window.confirm(`Delete "${it.name}" from inventory? This can't be undone.`)) return;
-                setItems(items.filter((i) => i.id !== it.id));
-                setEntries((prev) => prev.map((e) => (e.inventoryItemId === it.id ? { ...e, fromInventory: false, inventoryItemId: null } : e)));
-              }}
-              className="w-full text-left px-3 py-2 rounded-lg hover:bg-red-50 text-red-600 font-semibold"
-            >Delete</button>
-          </div>
-        </>
-      )}
-
-      {/* quick actions */}
-      <div className={`${glass} p-3 flex items-center gap-3 flex-wrap`}>
-        <div className="flex items-center gap-2 font-bold text-neutral-900 px-2"><SlidersHorizontal size={18} className="text-amber-500" /> Quick Actions</div>
-        {[
-          { label: "Material Receipt", sub: "(GRN)", icon: Truck, tone: "bg-emerald-50 text-emerald-800", on: () => openMovement("receipt") },
-          { label: "Material Issue", sub: "(To Project)", icon: PackageMinus, tone: "bg-blue-50 text-blue-800", on: () => openMovement("issue") },
-          { label: "Stock Adjustment", sub: "(Add / Reduce)", icon: SlidersHorizontal, tone: "bg-amber-50 text-amber-800", on: () => openMovement("adjust") },
-          { label: "Inventory Report", sub: "(Excel of current list)", icon: BarChart3, tone: "bg-sky-50 text-sky-800", on: exportRegister },
-        ].map((qa) => {
-          const QI = qa.icon;
-          return (
-            <button key={qa.label} onClick={qa.on} className={`flex-1 min-w-[170px] rounded-xl px-4 py-3 text-left flex items-center gap-3 shadow-sm hover:shadow transition ${qa.tone}`}>
-              <QI size={24} className="shrink-0" />
-              <span className="leading-tight"><span className="block text-sm font-bold">{qa.label}</span><span className="block text-xs opacity-80">{qa.sub}</span></span>
-            </button>
-          );
-        })}
-      </div>
-
-      {mvKind && (
-        <Modal title={mvKind === "receipt" ? "Material receipt (GRN)" : mvKind === "issue" ? "Material issue (to project)" : "Stock adjustment"} onClose={() => setMvKind(null)}>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="col-span-2">
-              <Field label="Item">
-                <select className={inputCls} value={mvForm.itemId} onChange={(e) => { setMvForm({ ...mvForm, itemId: e.target.value }); setMvError(""); }}>
-                  <option value="">Select item…</option>
-                  {[...items].sort((x, y) => (x.name || "").localeCompare(y.name || "")).map((i) => (<option key={i.id} value={i.id}>{i.name} — {i.quantity} {i.unit} in stock</option>))}
-                </select>
-              </Field>
-            </div>
-            {mvKind === "adjust" && (
-              <Field label="Adjustment">
-                <select className={inputCls} value={mvForm.direction} onChange={(e) => setMvForm({ ...mvForm, direction: e.target.value })}>
-                  <option value="add">Add stock</option><option value="reduce">Reduce stock</option>
-                </select>
-              </Field>
-            )}
-            <Field label="Quantity"><input type="number" min="0" className={inputCls} value={mvForm.qty} onChange={(e) => { setMvForm({ ...mvForm, qty: e.target.value }); setMvError(""); }} /></Field>
-            {mvKind !== "adjust" && (<Field label="Date"><input type="date" className={inputCls} value={mvForm.date} max={todayISO()} onChange={(e) => setMvForm({ ...mvForm, date: e.target.value })} /></Field>)}
-            {mvKind === "receipt" && (
-              <Field label="Vendor (optional)">
-                <select className={inputCls} value={mvForm.vendor} onChange={(e) => setMvForm({ ...mvForm, vendor: e.target.value })}>
-                  <option value="">—</option>{vendorNames.map((v) => (<option key={v} value={v}>{v}</option>))}
-                </select>
-              </Field>
-            )}
-            {mvKind === "issue" && (
-              <Field label="Project (optional)">
-                <select className={inputCls} value={mvForm.projectId} onChange={(e) => setMvForm({ ...mvForm, projectId: e.target.value })}>
-                  <option value="">—</option>{projectNames.map((pn) => (<option key={pn} value={pn}>{pn}</option>))}
-                </select>
-              </Field>
-            )}
-          </div>
-          {mvError && <div className="mt-3 text-xs text-red-600 flex items-center gap-1.5"><AlertTriangle size={13} /> {mvError}</div>}
-          <div className="mt-4 flex justify-end"><AddButton onClick={applyMovement} text={mvKind === "receipt" ? "Add to stock" : mvKind === "issue" ? "Issue from stock" : "Apply adjustment"} /></div>
-        </Modal>
-      )}
 
       {open && (
         <Modal
@@ -4238,90 +3851,21 @@ function AttendanceTab({ records, setRecords, employees, company, setPrintConten
 
   const isFutureDate = date > todayISO();
 
-  // ---- redesigned view state (all derived from the same draft/saved data as before) ----
-  const [filter, setFilter] = useState("all");
-  const [markFor, setMarkFor] = useState(null); // employee name, "__pick" or null
-  const [showWa, setShowWa] = useState(false);
-  const [showLeave, setShowLeave] = useState(false);
-  const [menuFor, setMenuFor] = useState(null);
-  const historyRef = useRef(null);
-
-  const LEAVE_STATUSES = ["CL", "Half CL", "ML"];
-  const rowsView = employees.map((e, i) => ({ e, i, status: statusFor(e.name) }));
-  const cntPresent = rowsView.filter((r) => r.status === "Present").length;
-  const cntLeave = rowsView.filter((r) => LEAVE_STATUSES.includes(r.status)).length;
-  const cntAbsent = totalEmployees - cntPresent - cntLeave; // Half-day + not marked, same as the WhatsApp "Absent"
-  const pct = (n) => (totalEmployees ? Math.round((n / totalEmployees) * 100) : 0);
-  const visibleRows = rowsView.filter((r) =>
-    filter === "present" ? r.status === "Present"
-    : filter === "leave" ? LEAVE_STATUSES.includes(r.status)
-    : filter === "absent" ? r.status !== "Present" && !LEAVE_STATUSES.includes(r.status)
-    : true
-  );
-  const hasDraft = Object.keys(draft).length + Object.keys(draftPermission).length + Object.keys(draftSlot).length > 0;
-
-  const fmtDay = (iso) => new Date(`${iso}T00:00:00`).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
-  const weekday = new Date(`${date}T00:00:00`).toLocaleDateString("en-US", { weekday: "short" });
-  const nextDay = () => {
-    const d = new Date(`${date}T00:00:00`);
-    d.setDate(d.getDate() + 1);
-    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    if (iso <= todayISO()) setDate(iso);
-  };
-  const halfClYear = monthlyUsage.reduce((n, u) => n + u.halfCL, 0);
-  const permMonth = monthlyUsage.reduce((n, u) => n + u.permission, 0);
-  const monthName = new Date(`${date}T00:00:00`).toLocaleDateString("en-US", { month: "short" });
-  const emailHref = `mailto:?subject=${encodeURIComponent(`${company.name} — Daily Attendance ${date}`)}&body=${encodeURIComponent(buildWhatsAppMessage().replace(/\*/g, ""))}`;
-
-  const glass = "bg-white/75 backdrop-blur border border-white/70 rounded-2xl shadow-[0_8px_30px_rgba(30,41,90,0.08)]";
-  const AVATARS = ["bg-sky-100 text-sky-700", "bg-violet-100 text-violet-700", "bg-orange-100 text-orange-700", "bg-emerald-100 text-emerald-700", "bg-pink-100 text-pink-700", "bg-indigo-100 text-indigo-700"];
-  const pillTone = { Present: "bg-emerald-100 text-emerald-700", "Half-day": "bg-amber-100 text-amber-700", CL: "bg-blue-100 text-blue-700", "Half CL": "bg-sky-100 text-sky-700", ML: "bg-violet-100 text-violet-700" };
-  const initialsOf = (n) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
-
-  // donut: present / leave / absent arcs
-  const R = 46, C = 2 * Math.PI * R;
-  const arcs = [
-    { n: cntPresent, color: "#22c55e" },
-    { n: cntLeave, color: "#f59e0b" },
-    { n: cntAbsent, color: "#ef4444" },
-  ];
-  let offset = 0;
-
-  const markEmp = markFor && markFor !== "__pick" ? markFor : null;
-
   return (
     <div className="space-y-4">
-      {/* page header */}
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div className="flex items-center gap-3">
-          <div className="h-12 w-12 rounded-2xl bg-white shadow flex items-center justify-center text-amber-600"><CalendarCheck size={26} /></div>
-          <div>
-            <h2 className="text-2xl font-bold text-neutral-900 leading-tight">Attendance Management</h2>
-            <p className="text-sm text-neutral-500">Track daily attendance, leaves and permissions</p>
-          </div>
-        </div>
+      <div className="flex justify-between items-center flex-wrap gap-3">
+        <h2 className="font-bold text-lg text-neutral-900">Attendance</h2>
         <div className="flex items-center gap-2">
           <input
             type="date"
-            className="h-10 rounded-xl border border-neutral-200 bg-white px-3 text-sm font-medium shadow-sm focus:outline-none focus:ring-2 focus:ring-amber-400"
+            className={inputCls}
             value={date}
             max={todayISO()}
-            onChange={(e) => e.target.value && setDate(e.target.value)}
+            onChange={(e) => setDate(e.target.value)}
           />
-          <button onClick={nextDay} disabled={date >= todayISO()} aria-label="Next day" className="h-10 w-10 rounded-xl border border-neutral-200 bg-white shadow-sm flex items-center justify-center text-neutral-600 hover:bg-neutral-50 disabled:opacity-40 disabled:cursor-not-allowed">
-            <ChevronRight size={18} />
-          </button>
-          <button
-            onClick={save}
-            disabled={isFutureDate}
-            className="h-10 px-5 rounded-xl text-sm font-semibold text-white shadow flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
-            style={{ background: "linear-gradient(180deg,#d9992f 0%,#8f5c14 100%)" }}
-          >
-            <Plus size={16} /> Save Day
-          </button>
+          <AddButton onClick={save} text="Save day" disabled={isFutureDate} />
         </div>
       </div>
-      {hasDraft && !isFutureDate && <div className="text-xs text-amber-700 text-right -mt-2">Unsaved changes — click Save Day to keep them.</div>}
 
       {isFutureDate && (
         <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-2 text-xs text-red-700 flex items-center gap-2">
@@ -4329,295 +3873,153 @@ function AttendanceTab({ records, setRecords, employees, company, setPrintConten
           <span><strong>{date}</strong> is a future date. Attendance can only be recorded for today or an earlier date — this entry will not be saved.</span>
         </div>
       )}
+
+      <div className="bg-white border border-neutral-200 rounded-xl p-4">
+        <div className="flex items-center justify-between flex-wrap gap-2 mb-2">
+          <div className="text-sm font-semibold text-neutral-800 flex items-center gap-1.5">
+            <MessageCircle size={15} className="text-emerald-600" /> Send today's summary via WhatsApp
+          </div>
+          <span className="text-xs text-neutral-400">Total {totalEmployees} · Present {presentCount} · Absent {absentCount}</span>
+        </div>
+        {whatsappRecipients.length === 0 ? (
+          <p className="text-xs text-neutral-400 mb-2">No recipients added yet — add the Director/MD's WhatsApp number below.</p>
+        ) : (
+          <div className="flex flex-wrap gap-2 mb-3">
+            {whatsappRecipients.map((r) => (
+              <div key={r.id} className="flex items-center gap-1.5 bg-emerald-50 border border-emerald-200 rounded-full pl-3 pr-1.5 py-1">
+                <a
+                  href={waLink(r.phone)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 hover:text-emerald-800"
+                >
+                  <MessageCircle size={13} /> {r.name}
+                </a>
+                <button onClick={() => removeRecipient(r.id, r.name)} className="text-emerald-400 hover:text-red-600 ml-1">
+                  <X size={12} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="flex items-center gap-2 flex-wrap">
+          <input
+            className={`${inputCls} w-36`}
+            placeholder="Name (e.g. Director)"
+            value={newRecipientName}
+            onChange={(e) => setNewRecipientName(e.target.value)}
+          />
+          <input
+            className={`${inputCls} w-40`}
+            placeholder="10-digit WhatsApp no."
+            value={newRecipientPhone}
+            onChange={(e) => setNewRecipientPhone(e.target.value.replace(/\D/g, ""))}
+          />
+          <button
+            onClick={addRecipient}
+            className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:text-red-700"
+          >
+            <Plus size={13} /> Add recipient
+          </button>
+        </div>
+      </div>
+
       {isSunday(date) && (
         <div className="bg-neutral-100 border border-neutral-200 rounded-xl px-4 py-2 text-xs text-neutral-600">
           <strong>Sunday — Weekly Holiday (H).</strong> Marked automatically in history/reports — no action needed unless someone actually worked, in which case mark them below.
         </div>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-[300px_minmax(0,1fr)] items-start">
-        {/* ---------- left column ---------- */}
-        <div className="space-y-4">
-          <div className="relative h-44 rounded-2xl overflow-hidden shadow-md flex items-center justify-center" style={{ background: NAVY }}>
-            <svg className="absolute inset-0 w-full h-full" viewBox="0 0 300 176" preserveAspectRatio="none" aria-hidden="true">
-              <path d="M0 150 C90 60 190 150 300 50" fill="none" stroke="#e8a841" strokeOpacity="0.4" strokeWidth="1.2" />
-              <path d="M0 165 C100 90 200 160 300 80" fill="none" stroke="#f8d189" strokeOpacity="0.25" strokeWidth="1" />
-            </svg>
-            <div className="relative flex items-center gap-2"><NovaMark /><span className="text-4xl font-semibold tracking-wide text-white">NOVA</span></div>
-          </div>
-
-          <div className={`${glass} p-4`}>
-            <div className="flex items-center gap-3 mb-3">
-              <div className="h-10 w-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center"><CalendarCheck size={20} /></div>
-              <div>
-                <div className="font-bold text-neutral-900">Today's Summary</div>
-                <div className="text-xs text-neutral-500">{weekday}, {fmtDay(date)}</div>
-              </div>
-            </div>
-            <div className="flex items-center gap-4">
-              <div className="relative h-28 w-28 shrink-0">
-                <svg viewBox="0 0 120 120" className="h-full w-full -rotate-90">
-                  <circle cx="60" cy="60" r={R} fill="none" stroke="#e5e7eb" strokeWidth="12" />
-                  {totalEmployees > 0 && arcs.map((a, i) => {
-                    const len = (a.n / totalEmployees) * C;
-                    const el = a.n > 0 && <circle key={i} cx="60" cy="60" r={R} fill="none" stroke={a.color} strokeWidth="12" strokeDasharray={`${len} ${C - len}`} strokeDashoffset={-offset} />;
-                    offset += len;
-                    return el;
-                  })}
-                </svg>
-                <div className="absolute inset-0 flex flex-col items-center justify-center">
-                  <div className="text-xl font-bold text-neutral-900">{pct(cntPresent)}%</div>
-                  <div className="text-[11px] text-neutral-500">Attendance</div>
-                </div>
-              </div>
-              <ul className="flex-1 space-y-2 text-sm">
-                {[["Present", cntPresent, "bg-green-500"], ["On Leave", cntLeave, "bg-amber-500"], ["Absent", cntAbsent, "bg-red-500"]].map(([l, n, c]) => (
-                  <li key={l} className="flex items-center gap-2"><span className={`h-2.5 w-2.5 rounded-full ${c}`} /><span className="flex-1 text-neutral-600">{l}</span><span className="font-semibold text-neutral-900">{n}</span></li>
-                ))}
-              </ul>
-            </div>
-          </div>
-
-          <div className={`${glass} p-4`}>
-            <div className="flex items-center gap-2 font-bold text-neutral-900 mb-3"><ClipboardList size={18} className="text-indigo-600" /> Quick Actions</div>
-            <div className="grid grid-cols-2 gap-2.5">
-              {[
-                { label: "Send Daily Summary", icon: MessageCircle, tone: "bg-emerald-50 text-emerald-700", on: () => setShowWa(true) },
-                { label: "Email Attendance", icon: Mail, tone: "bg-violet-50 text-violet-700", href: emailHref },
-                { label: "Mark Leave / Permission", icon: FileText, tone: "bg-indigo-50 text-indigo-700", on: () => setMarkFor("__pick") },
-                { label: "Attendance Report", icon: BarChart3, tone: "bg-sky-50 text-sky-700", on: () => historyRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }) },
-              ].map((q) => {
-                const QI = q.icon;
-                const cls = `rounded-xl px-3 py-3 text-left text-sm font-semibold flex items-center gap-2 shadow-sm hover:shadow transition ${q.tone}`;
-                const inner = (<><QI size={20} className="shrink-0" /><span className="leading-tight">{q.label}</span></>);
-                return q.href
-                  ? <a key={q.label} href={q.href} className={cls}>{inner}</a>
-                  : <button key={q.label} onClick={q.on} className={cls}>{inner}</button>;
-              })}
-            </div>
-          </div>
+      {employees.length === 0 ? (
+        <div className="text-center text-neutral-400 text-sm py-14 border border-dashed border-neutral-200 rounded-xl">
+          Add employees first (Employee Master Data tab) to start marking attendance.
         </div>
-
-        {/* ---------- right column ---------- */}
-        <div className="space-y-4 min-w-0">
-          <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
-            {[
-              { label: "Total Employees", n: totalEmployees, icon: Users, ring: "from-blue-50 to-white text-blue-600" },
-              { label: "Present", n: cntPresent, pct: pct(cntPresent), icon: CheckCircle2, ring: "from-emerald-50 to-white text-emerald-600" },
-              { label: "Absent", n: cntAbsent, pct: pct(cntAbsent), icon: XCircle, ring: "from-red-50 to-white text-red-500" },
-              { label: "On Leave", n: cntLeave, pct: pct(cntLeave), icon: Coffee, ring: "from-amber-50 to-white text-amber-600" },
-            ].map((c) => {
-              const CI = c.icon;
-              return (
-                <div key={c.label} className={`rounded-2xl border border-white/70 shadow-[0_8px_30px_rgba(30,41,90,0.08)] p-4 bg-gradient-to-br ${c.ring.split(" ").slice(0, 2).join(" ")}`}>
-                  <div className="flex items-center gap-3">
-                    <div className={`h-11 w-11 rounded-xl bg-white/80 shadow-sm flex items-center justify-center ${c.ring.split(" ")[2]}`}><CI size={24} /></div>
-                    <div>
-                      <div className="text-3xl font-bold text-neutral-900 leading-none">{c.n}</div>
-                      <div className="text-sm text-neutral-600 mt-1">{c.label}</div>
-                    </div>
-                    {c.pct !== undefined && <div className={`ml-auto self-end text-xs font-semibold ${c.ring.split(" ")[2]}`}>{c.pct}%</div>}
-                  </div>
+      ) : (
+        <div className="border border-neutral-200 rounded-xl divide-y divide-neutral-100 bg-white">
+          {employees.map((e) => (
+            <div key={e.id} className="flex items-center justify-between px-4 py-3 flex-wrap gap-2">
+              <div>
+                <div className="font-medium text-neutral-800 text-sm">{e.name}</div>
+                <div className="text-xs text-neutral-400">
+                  {e.role}{e.department ? ` · ${e.department}` : ""}{e.employeeId ? ` · ID: ${e.employeeId}` : ""}
                 </div>
-              );
-            })}
-          </div>
-
-          <div className={`${glass} p-4`}>
-            <div className="flex items-center justify-between flex-wrap gap-2 mb-3">
-              <h3 className="text-lg font-bold text-neutral-900">Employee Attendance – {fmtDay(date)}</h3>
-              <div className="flex items-center gap-1.5">
-                {[["all", `All (${totalEmployees})`], ["present", `Present (${cntPresent})`], ["absent", `Absent (${cntAbsent})`], ["leave", `Leave (${cntLeave})`]].map(([k, l]) => (
+              </div>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {statusOptions.map((s) => (
                   <button
-                    key={k}
-                    onClick={() => setFilter(k)}
-                    className={`text-xs font-semibold px-3 py-1.5 rounded-full border transition ${filter === k ? "text-[#2a1c05] border-amber-400 shadow-sm" : "bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-50"}`}
-                    style={filter === k ? { background: GOLD } : undefined}
+                    key={s}
+                    onClick={() => mark(e.name, s)}
+                    className={`text-xs font-semibold px-2.5 py-1 rounded-full border transition ${
+                      statusFor(e.name) === s
+                        ? {
+                            Present: "bg-emerald-600 text-white border-emerald-600",
+                            "Half-day": "bg-amber-500 text-white border-amber-500",
+                            CL: "bg-blue-600 text-white border-blue-600",
+                            "Half CL": "bg-sky-400 text-white border-sky-400",
+                            ML: "bg-neutral-600 text-white border-neutral-600",
+                          }[s]
+                        : "text-neutral-500 border-neutral-200 hover:bg-neutral-50"
+                    }`}
                   >
-                    {l}
+                    {s}
                   </button>
                 ))}
+                <span className="w-px h-4 bg-neutral-200 mx-0.5" />
+                <button
+                  onClick={() => togglePermission(e.name)}
+                  className={`text-xs font-semibold px-2.5 py-1 rounded-full border transition ${
+                    permissionFor(e.name)
+                      ? "bg-amber-400 text-white border-amber-400"
+                      : "text-neutral-500 border-neutral-200 hover:bg-neutral-50"
+                  }`}
+                  title="Permission is independent of the day's main status — both can be active together"
+                >
+                  Permission
+                </button>
+                {permissionFor(e.name) && (
+                  <select
+                    className="border border-neutral-300 rounded-lg px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-red-500"
+                    value={slotFor(e.name)}
+                    onChange={(ev) => markSlot(e.name, ev.target.value)}
+                  >
+                    <PermissionSlotOptions />
+                  </select>
+                )}
               </div>
             </div>
+          ))}
+        </div>
+      )}
 
-            {employees.length === 0 ? (
-              <div className="text-center text-neutral-400 text-sm py-14 border border-dashed border-neutral-200 rounded-xl">
-                Add employees first (Employee Master Data tab) to start marking attendance.
+      <div className="bg-white border border-neutral-200 rounded-xl p-4">
+        <div className="text-sm font-semibold text-neutral-800 mb-2">
+          Leave usage — CL/ML for {usageYear}, Permission for {usageMonth}
+        </div>
+        <ul className="text-xs text-neutral-400 mb-3 space-y-0.5 list-disc pl-4">
+          <li>12 Casual Leave (CL) per year — no carryover to next year.</li>
+          <li>2 × Half CL = 1 CL, counted against the same 12/year quota.</li>
+          <li>12 Medical Leave (ML) per year — no carryover to next year.</li>
+          <li>4 Permissions per month — no carryover to next month.</li>
+          <li>Sundays count as a weekly holiday (H) automatically.</li>
+        </ul>
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+          {monthlyUsage.map((u) => {
+            const over = u.cl > LEAVE_LIMITS.CL || u.ml > LEAVE_LIMITS.ML || u.permission > LEAVE_LIMITS.Permission;
+            return (
+              <div key={u.name} className={`text-xs rounded-lg border px-3 py-2 ${over ? "border-red-200 bg-red-50" : "border-neutral-200 bg-neutral-50"}`}>
+                <div className="font-semibold text-neutral-800">{u.name}</div>
+                <div className={u.cl > LEAVE_LIMITS.CL ? "text-red-600 font-semibold" : "text-neutral-500"}>
+                  CL (year): {formatLeaveCount(u.cl)}/{LEAVE_LIMITS.CL}{u.halfCL > 0 ? ` (incl. ${u.halfCL} Half CL)` : ""}
+                </div>
+                <div className={u.ml > LEAVE_LIMITS.ML ? "text-red-600 font-semibold" : "text-neutral-500"}>ML (year): {u.ml}/{LEAVE_LIMITS.ML}</div>
+                <div className={u.permission > LEAVE_LIMITS.Permission ? "text-red-600 font-semibold" : "text-neutral-500"}>Permission (month): {u.permission}/{LEAVE_LIMITS.Permission}</div>
               </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm min-w-[820px]">
-                  <thead>
-                    <tr className="text-left text-xs font-semibold text-neutral-500 border-b border-neutral-100">
-                      <th className="py-2 pl-2 w-8">#</th><th className="py-2">Employee</th><th className="py-2">Designation</th><th className="py-2">Department</th><th className="py-2">Status</th><th className="py-2">Permission</th><th className="py-2 text-right pr-2">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {visibleRows.length === 0 && (
-                      <tr><td colSpan={7} className="py-10 text-center text-neutral-400">No employees match this filter.</td></tr>
-                    )}
-                    {visibleRows.map(({ e, i, status }, n) => (
-                      <tr key={e.id} className="border-b border-neutral-100 last:border-0">
-                        <td className="py-3 pl-2 text-neutral-500">{n + 1}</td>
-                        <td className="py-3">
-                          <div className="flex items-center gap-3">
-                            <span className={`h-9 w-9 rounded-full flex items-center justify-center text-xs font-bold ${AVATARS[i % AVATARS.length]}`}>{initialsOf(e.name)}</span>
-                            <div>
-                              <div className="font-semibold text-neutral-900 leading-tight">{e.name}</div>
-                              {e.employeeId && <div className="text-[11px] text-neutral-400">ID: {e.employeeId}</div>}
-                            </div>
-                          </div>
-                        </td>
-                        <td className="py-3 text-neutral-700">{e.role || "—"}</td>
-                        <td className="py-3">
-                          {e.department ? (
-                            <span className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700">
-                              {/mech/i.test(e.department) ? <Settings size={13} /> : <Building2 size={13} />} {e.department}
-                            </span>
-                          ) : "—"}
-                        </td>
-                        <td className="py-3">
-                          <span className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full ${pillTone[status] || "bg-neutral-100 text-neutral-500"}`}>
-                            <span className="h-1.5 w-1.5 rounded-full bg-current" /> {status || "Not marked"}
-                          </span>
-                        </td>
-                        <td className="py-3 text-xs text-neutral-600">
-                          {permissionFor(e.name) ? <span className="px-2 py-1 rounded-full bg-amber-50 text-amber-700 font-semibold">{slotFor(e.name)}</span> : <span className="text-neutral-300">—</span>}
-                        </td>
-                        <td className="py-3 pr-2">
-                          <div className="flex items-center justify-end gap-2 relative">
-                            <button onClick={() => setMarkFor(e.name)} aria-label={`Mark attendance for ${e.name}`} title="Mark attendance" className="h-8 w-8 rounded-lg border border-neutral-200 bg-white flex items-center justify-center text-neutral-600 hover:bg-neutral-50"><Pencil size={14} /></button>
-                            <button onClick={() => setMenuFor(menuFor === e.id ? null : e.id)} aria-label="Quick mark" title="Quick mark" className="h-8 w-8 rounded-lg border border-neutral-200 bg-white flex items-center justify-center text-neutral-600 hover:bg-neutral-50"><MoreHorizontal size={14} /></button>
-                            {menuFor === e.id && (
-                              <>
-                                <div className="fixed inset-0 z-10" onClick={() => setMenuFor(null)} />
-                                <div className="absolute right-0 top-full mt-1 z-20 w-36 rounded-xl border border-neutral-200 bg-white shadow-lg p-1">
-                                  {statusOptions.map((st) => (
-                                    <button key={st} onClick={() => { mark(e.name, st); setMenuFor(null); }} className={`w-full text-left text-xs font-semibold px-3 py-2 rounded-lg hover:bg-neutral-100 ${status === st ? "text-amber-700" : "text-neutral-700"}`}>
-                                      Mark {st}
-                                    </button>
-                                  ))}
-                                </div>
-                              </>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-
-          <div className={`${glass} p-3 flex items-center gap-4 flex-wrap`}>
-            <div className="rounded-xl bg-violet-100 text-violet-800 px-4 py-2.5 flex items-center gap-3">
-              <CalendarDays size={22} />
-              <div><div className="font-bold leading-tight">Leave Usage – {usageYear}</div><div className="text-xs">CL / ML and Permission summary</div></div>
-            </div>
-            <div className="flex items-center gap-2 text-sm"><span className="h-10 w-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center"><CalendarCheck size={20} /></span><div><div className="text-xs text-neutral-500">CL (Casual Leave)</div><div className="font-bold">{LEAVE_LIMITS.CL} / year</div></div></div>
-            <div className="flex items-center gap-2 text-sm"><span className="h-10 w-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center"><Users size={20} /></span><div><div className="text-xs text-neutral-500">Half CL</div><div className="font-bold">{halfClYear} used</div></div></div>
-            <div className="flex items-center gap-2 text-sm"><span className="h-10 w-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center"><Clock size={20} /></span><div><div className="text-xs text-neutral-500">Permission ({monthName})</div><div className="font-bold">{permMonth}</div></div></div>
-            <button onClick={() => setShowLeave(!showLeave)} className="ml-auto text-sm font-semibold px-4 py-2 rounded-xl border border-neutral-300 bg-white hover:bg-neutral-50 flex items-center gap-1.5">
-              {showLeave ? "Hide Leave Details" : "View Leave Details"} <ArrowRight size={14} />
-            </button>
-          </div>
-
-          {showLeave && (
-            <div className={`${glass} p-4`}>
-              <div className="text-sm font-semibold text-neutral-800 mb-2">Leave usage per employee — CL/ML for {usageYear}, Permission for {usageMonth}</div>
-              <ul className="text-xs text-neutral-500 mb-3 space-y-0.5 list-disc pl-4">
-                <li>12 Casual Leave (CL) per year — no carryover to next year.</li>
-                <li>2 × Half CL = 1 CL, counted against the same 12/year quota.</li>
-                <li>12 Medical Leave (ML) per year — no carryover to next year.</li>
-                <li>4 Permissions per month — no carryover to next month.</li>
-                <li>Sundays count as a weekly holiday (H) automatically.</li>
-              </ul>
-              <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
-                {monthlyUsage.map((u) => {
-                  const over = u.cl > LEAVE_LIMITS.CL || u.ml > LEAVE_LIMITS.ML || u.permission > LEAVE_LIMITS.Permission;
-                  return (
-                    <div key={u.name} className={`text-xs rounded-lg border px-3 py-2 ${over ? "border-red-200 bg-red-50" : "border-neutral-200 bg-white"}`}>
-                      <div className="font-semibold text-neutral-800">{u.name}</div>
-                      <div className={u.cl > LEAVE_LIMITS.CL ? "text-red-600 font-semibold" : "text-neutral-500"}>
-                        CL (year): {formatLeaveCount(u.cl)}/{LEAVE_LIMITS.CL}{u.halfCL > 0 ? ` (incl. ${u.halfCL} Half CL)` : ""}
-                      </div>
-                      <div className={u.ml > LEAVE_LIMITS.ML ? "text-red-600 font-semibold" : "text-neutral-500"}>ML (year): {u.ml}/{LEAVE_LIMITS.ML}</div>
-                      <div className={u.permission > LEAVE_LIMITS.Permission ? "text-red-600 font-semibold" : "text-neutral-500"}>Permission (month): {u.permission}/{LEAVE_LIMITS.Permission}</div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
+            );
+          })}
         </div>
       </div>
 
-      {/* WhatsApp recipients (opened from Quick Actions) */}
-      {showWa && (
-        <Modal title="Send daily summary via WhatsApp" onClose={() => setShowWa(false)}>
-          <div className="text-xs text-neutral-500 mb-3">Total {totalEmployees} · Present {presentCount} · Absent {absentCount} (saved data for {date})</div>
-          {whatsappRecipients.length === 0 ? (
-            <p className="text-xs text-neutral-400 mb-3">No recipients added yet — add the Director/MD's WhatsApp number below.</p>
-          ) : (
-            <div className="flex flex-wrap gap-2 mb-3">
-              {whatsappRecipients.map((r) => (
-                <div key={r.id} className="flex items-center gap-1.5 bg-emerald-50 border border-emerald-200 rounded-full pl-3 pr-1.5 py-1">
-                  <a href={waLink(r.phone)} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 hover:text-emerald-800">
-                    <MessageCircle size={13} /> {r.name}
-                  </a>
-                  <button onClick={() => removeRecipient(r.id, r.name)} className="text-emerald-400 hover:text-red-600 ml-1"><X size={12} /></button>
-                </div>
-              ))}
-            </div>
-          )}
-          <div className="flex items-center gap-2 flex-wrap">
-            <input className={`${inputCls} w-36`} placeholder="Name (e.g. Director)" value={newRecipientName} onChange={(e) => setNewRecipientName(e.target.value)} />
-            <input className={`${inputCls} w-40`} placeholder="10-digit WhatsApp no." value={newRecipientPhone} onChange={(e) => setNewRecipientPhone(e.target.value.replace(/\D/g, ""))} />
-            <button onClick={addRecipient} className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:text-red-700"><Plus size={13} /> Add recipient</button>
-          </div>
-        </Modal>
-      )}
-
-      {/* Mark attendance / leave / permission for one employee (changes are drafts until Save Day) */}
-      {markFor && (
-        <Modal title={markEmp ? `Mark attendance — ${markEmp}` : "Mark leave / permission"} onClose={() => setMarkFor(null)}>
-          {!markEmp && (
-            <Field label="Employee">
-              <select className={inputCls} defaultValue="" onChange={(e) => e.target.value && setMarkFor(e.target.value)}>
-                <option value="" disabled>Select employee…</option>
-                {employees.map((e) => <option key={e.id} value={e.name}>{e.name}</option>)}
-              </select>
-            </Field>
-          )}
-          {markEmp && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap gap-2">
-                {statusOptions.map((st) => (
-                  <button key={st} onClick={() => mark(markEmp, st)}
-                    className={`text-xs font-semibold px-3 py-1.5 rounded-full border transition ${statusFor(markEmp) === st ? "text-[#2a1c05] border-amber-400" : "text-neutral-600 border-neutral-200 hover:bg-neutral-50"}`}
-                    style={statusFor(markEmp) === st ? { background: GOLD } : undefined}>
-                    {st}
-                  </button>
-                ))}
-              </div>
-              <label className="flex items-center gap-2 text-sm text-neutral-700" title="Permission is independent of the day's main status — both can be active together">
-                <input type="checkbox" className="w-4 h-4 accent-amber-500" checked={permissionFor(markEmp)} onChange={() => togglePermission(markEmp)} />
-                Also took permission this day
-              </label>
-              {permissionFor(markEmp) && (
-                <Field label="Permission slot">
-                  <select className={inputCls} value={slotFor(markEmp)} onChange={(ev) => markSlot(markEmp, ev.target.value)}><PermissionSlotOptions /></select>
-                </Field>
-              )}
-              <div className="flex justify-end"><AddButton onClick={() => setMarkFor(null)} text="Done" /></div>
-              <p className="text-xs text-neutral-400">This is a draft until you click Save Day.</p>
-            </div>
-          )}
-        </Modal>
-      )}
-
-      <div ref={historyRef}>
+      <div>
         <div className="flex justify-between items-center flex-wrap gap-3 mt-6 mb-2">
           <h3 className="font-semibold text-sm text-neutral-600">History</h3>
           <div className="flex items-center gap-2 flex-wrap">
