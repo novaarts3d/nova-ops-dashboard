@@ -710,7 +710,7 @@ const blankQuotation = () => ({
   mockupNotes: "",
   ownership: "",
   designCost: "", // legacy single design cost — superseded by designCosts rows below
-  designCosts: [{ id: uid(), projectId: "", partId: "", cost: "" }], // { id, projectId (linked to Orders / Projects), partId, cost }
+  designCosts: [{ id: uid(), projectId: "", partId: "", hours: "", rate: "", cost: "" }], // { id, projectId, partId, hours, rate (₹/hr), cost = hours × rate }
   materials: [], // { id, itemId, name, unit, qty, unitCost }
   mhr: [],       // { id, machineId, name, hours, rate }
   labour: [],    // { id, srcId?, employeeId, employeeName, hours, shiftType, cost, date }
@@ -727,6 +727,11 @@ const blankQuotation = () => ({
   terms: [{ id: uid(), text: "" }],
 });
 
+// Design cost for one part = hours × rate per hour (blank until at least one is entered).
+const designCostFrom = (hours, rate) => {
+  if (!hours && !rate) return "";
+  return String(Math.round(Number(hours || 0) * Number(rate || 0) * 100) / 100);
+};
 function quotationTotals(q) {
   const design = q.designCosts && q.designCosts.length
     ? q.designCosts.reduce((s, d) => s + Number(d.cost || 0), 0)
@@ -1112,17 +1117,19 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                   <h5 className="text-sm font-semibold text-neutral-700 mb-2">Design Cost — 3D design done by the company</h5>
                   <div className="space-y-2">
                     <div className="grid grid-cols-12 gap-2 text-[11px] font-semibold text-neutral-500 uppercase px-1">
-                      <span className="col-span-5">Quotation ID</span>
-                      <span className="col-span-3">Part ID</span>
-                      <span className="col-span-3">Design Cost (₹)</span>
+                      <span className="col-span-3">Quotation ID</span>
+                      <span className="col-span-2">Part ID</span>
+                      <span className="col-span-2">Hrs</span>
+                      <span className="col-span-2">Rate / Hr (₹)</span>
+                      <span className="col-span-2">Design Cost (₹)</span>
                       <span className="col-span-1"></span>
                     </div>
                     {form.designCosts.map((d) => (
                       <div key={d.id} className="grid grid-cols-12 gap-2 items-center">
-                        <div className={`${inputCls} col-span-5 bg-neutral-50 text-neutral-700 flex items-center`}>
-                          {form.projectId || <span className="text-neutral-400">Enter the Internal Quotation ID in 1</span>}
+                        <div className={`${inputCls} col-span-3 bg-neutral-50 text-neutral-700 flex items-center truncate`}>
+                          {form.projectId || <span className="text-neutral-400">From 1</span>}
                         </div>
-                        <div className="col-span-3">
+                        <div className="col-span-2">
                           <input
                             className={`${inputCls} w-full ${dupDesign.has(partKey(d.partId)) ? "border-red-400 bg-red-50" : ""}`}
                             placeholder="Part ID"
@@ -1131,7 +1138,16 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                           />
                           {dupDesign.has(partKey(d.partId)) && <span className="text-[11px] text-red-600">Part ID already used</span>}
                         </div>
-                        <input className={`${inputCls} col-span-3`} type="number" min="0" placeholder="₹ Design cost" value={d.cost || ""} onChange={(e) => updateRow("designCosts", d.id, { cost: e.target.value })} />
+                        <input className={`${inputCls} col-span-2`} type="number" min="0" step="0.01" placeholder="Hrs" value={d.hours || ""}
+                          onChange={(e) => updateRow("designCosts", d.id, { hours: e.target.value, cost: designCostFrom(e.target.value, d.rate) })} />
+                        <input className={`${inputCls} col-span-2`} type="number" min="0" step="0.01" placeholder="₹ / hr" value={d.rate || ""}
+                          onChange={(e) => updateRow("designCosts", d.id, { rate: e.target.value, cost: designCostFrom(d.hours, e.target.value) })} />
+                        {d.hours || d.rate ? (
+                          <div className={`${inputCls} col-span-2 bg-neutral-50 font-semibold text-neutral-800 flex items-center`}>{fmt(d.cost)}</div>
+                        ) : (
+                          // Rows saved before Hrs / Rate existed (or typed as a lump sum) stay editable until hours or rate is entered.
+                          <input className={`${inputCls} col-span-2`} type="number" min="0" placeholder="₹ Design cost" value={d.cost || ""} onChange={(e) => updateRow("designCosts", d.id, { cost: e.target.value })} />
+                        )}
                         <div className="col-span-1 flex justify-center">
                           {form.designCosts.length > 1 && (
                             <button onClick={() => removeRow("designCosts", d.id)} className="text-neutral-300 hover:text-red-600" title="Remove"><Trash2 size={15} /></button>
@@ -1140,7 +1156,7 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                       </div>
                     ))}
                     <div className="flex justify-between items-center">
-                      <button onClick={() => addRow("designCosts", { projectId: "", partId: "", cost: "" })} className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:text-red-700">
+                      <button onClick={() => addRow("designCosts", { projectId: "", partId: "", hours: "", rate: "", cost: "" })} className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:text-red-700">
                         <Plus size={14} /> Add part
                       </button>
                       <div className="text-sm">Design cost total: <span className="font-bold">{fmt(totals.design)}</span></div>
@@ -1842,12 +1858,12 @@ function QuotationPrintLayout({ q, company, files, mode = "customer" }) {
       <h3 style={h3}>Costing</h3>
       <p style={{ fontSize: 12, fontWeight: "bold", margin: "4px 0 4px" }}>Design Cost (3D design)</p>
       <table style={tbl}>
-        <thead><tr><th style={th}>Quotation ID</th><th style={th}>Part ID</th><th style={thr}>Design Cost</th></tr></thead>
+        <thead><tr><th style={th}>Quotation ID</th><th style={th}>Part ID</th><th style={thr}>Hrs</th><th style={thr}>Rate / Hr</th><th style={thr}>Design Cost</th></tr></thead>
         <tbody>
           {designRows.map((d) => (
-            <tr key={d.id}><td style={td}>{q.projectId || "—"}</td><td style={td}>{d.partId || "—"}</td><td style={tdr}>{fmt(d.cost)}</td></tr>
+            <tr key={d.id}><td style={td}>{q.projectId || "—"}</td><td style={td}>{d.partId || "—"}</td><td style={tdr}>{d.hours || "—"}</td><td style={tdr}>{d.rate ? fmt(d.rate) : "—"}</td><td style={tdr}>{fmt(d.cost)}</td></tr>
           ))}
-          <tr style={{ fontWeight: "bold", color: "#dc2626" }}><td style={td} colSpan={2}>Design cost total</td><td style={tdr}>{fmt(t.design)}</td></tr>
+          <tr style={{ fontWeight: "bold", color: "#dc2626" }}><td style={td} colSpan={4}>Design cost total</td><td style={tdr}>{fmt(t.design)}</td></tr>
         </tbody>
       </table>
 
