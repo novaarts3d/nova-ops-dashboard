@@ -715,6 +715,9 @@ const blankQuotation = () => ({
   labour: [],    // { id, srcId?, employeeId, employeeName, hours, shiftType, cost, date }
   outsourcing: [{ id: uid(), text: "", cost: "" }],
   partBilling: [{ id: uid(), projectId: "", partId: "", part: "", amount: "" }],
+  overheadPct: "",       // internal only — typed fresh for each quotation
+  gstType: "cgst_sgst",  // "cgst_sgst" | "igst" | "none" — rates are entered by hand
+  sgstRate: "", cgstRate: "", igstRate: "",
   timeline: [], // { id, tagId, tag, from, to }
   signatoryCount: 1, // 1 = right · 2 = left + right · 3 = left + middle + right
   signatories: [0, 1, 2].map(() => ({ employeeId: "", name: "", designation: "" })),
@@ -730,7 +733,14 @@ function quotationTotals(q) {
   const labour = (q.labour || []).reduce((s, l) => s + Number(l.cost || 0), 0);
   const outsourcing = (q.outsourcing || []).reduce((s, o) => s + Number(o.cost || 0), 0);
   const billing = (q.partBilling || []).reduce((s, p) => s + Number(p.amount || 0), 0);
-  return { design, material, mhr, labour, outsourcing, billing, total: design + material + mhr + labour + outsourcing };
+  const total = design + material + mhr + labour + outsourcing; // total production cost (internal)
+  const overhead = Math.round(total * Number(q.overheadPct || 0)) / 100;
+  const gstType = q.gstType || "cgst_sgst";
+  const sgst = gstType === "cgst_sgst" ? Math.round(billing * Number(q.sgstRate || 0)) / 100 : 0;
+  const cgst = gstType === "cgst_sgst" ? Math.round(billing * Number(q.cgstRate || 0)) / 100 : 0;
+  const igst = gstType === "igst" ? Math.round(billing * Number(q.igstRate || 0)) / 100 : 0;
+  const gst = sgst + cgst + igst;
+  return { design, material, mhr, labour, outsourcing, billing, total, overhead, costWithOverhead: total + overhead, gstType, sgst, cgst, igst, gst, finalQuote: billing + gst };
 }
 
 // Whole days between two ISO dates, counting BOTH the From and the To day
@@ -938,14 +948,14 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
   const removeRow = (key, id) => setForm({ ...form, [key]: form[key].length > 1 ? form[key].filter((r) => r.id !== id) : form[key] });
 
   // ----- Print / PDF -----
-  const printQuotation = async (q, recordId) => {
+  const printQuotation = async (q, recordId, mode = "customer") => {
     const files = {};
     for (const k of ["design", "mockup", "ownership"]) {
       const d = await loadObj(`nova-doc-${recordId}-${k}`, { files: [] });
       files[k] = (d.files || []).map((f) => f.name);
     }
-    setPrintTitle(`Quotation-${q.projectId || recordId}`);
-    setPrintContent(<QuotationPrintLayout q={q} company={company} files={files} />);
+    setPrintTitle(`${mode === "internal" ? "Internal-Costing" : "Quotation"}-${q.projectId || recordId}`);
+    setPrintContent(<QuotationPrintLayout q={q} company={company} files={files} mode={mode} />);
   };
 
   const save = () => {
@@ -980,14 +990,20 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
           { key: "mhr", label: "MHR Cost", render: (r) => fmt(quotationTotals(r).mhr) },
           { key: "labour", label: "Labour Cost", render: (r) => fmt(quotationTotals(r).labour) },
           { key: "outsourcing", label: "Outsourcing", render: (r) => fmt(quotationTotals(r).outsourcing) },
-          { key: "total", label: "Total", render: (r) => <span className="font-bold">{fmt(quotationTotals(r).total)}</span> },
+          { key: "total", label: "Production Cost", render: (r) => <span className="font-bold">{fmt(quotationTotals(r).total)}</span> },
+          { key: "finalQuote", label: "Final Quote", render: (r) => <span className="font-bold text-red-600">{fmt(quotationTotals(r).finalQuote)}</span> },
           {
             key: "download",
             label: "",
             render: (r) => (
-              <button onClick={() => printQuotation(r, r.id)} className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:text-red-700 whitespace-nowrap">
-                <Printer size={13} /> Download PDF
-              </button>
+              <div className="flex flex-col gap-1">
+                <button onClick={() => printQuotation(r, r.id, "customer")} className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:text-red-700 whitespace-nowrap">
+                  <Printer size={13} /> Customer Quote PDF
+                </button>
+                <button onClick={() => printQuotation(r, r.id, "internal")} className="inline-flex items-center gap-1 text-xs font-semibold text-neutral-500 hover:text-red-600 whitespace-nowrap">
+                  <Printer size={13} /> Internal Costing PDF
+                </button>
+              </div>
             ),
           },
         ]}
@@ -1446,7 +1462,14 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                   <div className="bg-neutral-50 rounded-lg p-2"><div className="text-[11px] uppercase text-neutral-500">MHR</div><div className="font-bold">{fmt(totals.mhr)}</div></div>
                   <div className="bg-neutral-50 rounded-lg p-2"><div className="text-[11px] uppercase text-neutral-500">Labour</div><div className="font-bold">{fmt(totals.labour)}</div></div>
                   <div className="bg-neutral-50 rounded-lg p-2"><div className="text-[11px] uppercase text-neutral-500">Outsourcing</div><div className="font-bold">{fmt(totals.outsourcing)}</div></div>
-                  <div className="bg-red-50 border border-red-200 rounded-lg p-2"><div className="text-[11px] uppercase text-red-600">Total Cost</div><div className="font-bold text-red-700">{fmt(totals.total)}</div></div>
+                  <div className="bg-red-50 border border-red-200 rounded-lg p-2"><div className="text-[11px] uppercase text-red-600">Production Cost</div><div className="font-bold text-red-700">{fmt(totals.total)}</div></div>
+                </div>
+                <div className="flex items-center justify-end gap-3 flex-wrap text-sm">
+                  <span className="text-neutral-600">Overheads (internal, %)</span>
+                  <input type="number" min="0" step="0.01" className={`${inputCls} w-24`} placeholder="e.g. 5" value={form.overheadPct || ""} onChange={(e) => setForm({ ...form, overheadPct: e.target.value })} />
+                  {Number(form.overheadPct) > 0 && (
+                    <span className="text-neutral-600">+ {fmt(totals.overhead)} = <span className="font-bold text-red-700">{fmt(totals.costWithOverhead)}</span></span>
+                  )}
                 </div>
               </div>
             </QuotationSection>
@@ -1489,6 +1512,41 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                     <Plus size={14} /> Add part
                   </button>
                   <div className="text-sm">Total billing amount: <span className="font-bold">{fmt(totals.billing)}</span></div>
+                </div>
+
+                {/* GST — type and rates typed by hand */}
+                <div className="border-t border-neutral-200 pt-3 mt-2 space-y-2">
+                  <div className="flex items-center gap-3 flex-wrap">
+                    <span className="text-sm font-semibold text-neutral-700">GST</span>
+                    <select className={`${inputCls} w-44`} value={form.gstType || "cgst_sgst"} onChange={(e) => setForm({ ...form, gstType: e.target.value })}>
+                      <option value="cgst_sgst">SGST + CGST</option>
+                      <option value="igst">IGST</option>
+                      <option value="none">No GST</option>
+                    </select>
+                  </div>
+                  {(form.gstType || "cgst_sgst") === "cgst_sgst" && (
+                    <div className="grid grid-cols-2 gap-3 max-w-md">
+                      <label className="text-xs text-neutral-500">SGST rate (%)
+                        <input type="number" min="0" step="0.01" className={`${inputCls} w-full`} placeholder="e.g. 9" value={form.sgstRate || ""} onChange={(e) => setForm({ ...form, sgstRate: e.target.value })} />
+                      </label>
+                      <label className="text-xs text-neutral-500">CGST rate (%)
+                        <input type="number" min="0" step="0.01" className={`${inputCls} w-full`} placeholder="e.g. 9" value={form.cgstRate || ""} onChange={(e) => setForm({ ...form, cgstRate: e.target.value })} />
+                      </label>
+                    </div>
+                  )}
+                  {form.gstType === "igst" && (
+                    <label className="text-xs text-neutral-500 block max-w-[14rem]">IGST rate (%)
+                      <input type="number" min="0" step="0.01" className={`${inputCls} w-full`} placeholder="e.g. 18" value={form.igstRate || ""} onChange={(e) => setForm({ ...form, igstRate: e.target.value })} />
+                    </label>
+                  )}
+                  <div className="text-sm text-right space-y-0.5">
+                    {totals.gstType === "cgst_sgst" && (<>
+                      <div>SGST: <span className="font-semibold">{fmt(totals.sgst)}</span></div>
+                      <div>CGST: <span className="font-semibold">{fmt(totals.cgst)}</span></div>
+                    </>)}
+                    {totals.gstType === "igst" && <div>IGST: <span className="font-semibold">{fmt(totals.igst)}</span></div>}
+                    <div className="text-red-700">Final Quote: <span className="font-bold">{fmt(totals.finalQuote)}</span></div>
+                  </div>
                 </div>
               </div>
             </QuotationSection>
@@ -1618,23 +1676,21 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
               </div>
             </QuotationSection>
 
-            {/* Total Quotation Cost */}
+            {/* Final Quote (what the customer pays) — production cost stays internal */}
             <div className="border-2 border-red-200 bg-red-50 rounded-xl p-4">
               <div className="flex justify-between items-center flex-wrap gap-3">
                 <div>
-                  <div className="text-xs font-semibold uppercase tracking-wide text-red-600">Total Quotation Cost</div>
+                  <div className="text-xs font-semibold uppercase tracking-wide text-red-600">Final Quote</div>
                   <div className="text-[11px] text-neutral-500 mt-0.5">
-                    Design {fmt(totals.design)} + Material {fmt(totals.material)} + MHR {fmt(totals.mhr)} + Labour {fmt(totals.labour)} + Outsourcing {fmt(totals.outsourcing)}
+                    Part-wise billing {fmt(totals.billing)} + GST {fmt(totals.gst)}
                   </div>
                 </div>
-                <div className="text-3xl font-bold text-red-700">{fmt(totals.total)}</div>
+                <div className="text-3xl font-bold text-red-700">{fmt(totals.finalQuote)}</div>
               </div>
-              {totals.billing > 0 && (
-                <div className="flex justify-between text-sm border-t border-red-200 mt-3 pt-2">
-                  <span className="text-neutral-600">Total part-wise billing amount</span>
-                  <span className="font-bold text-neutral-800">{fmt(totals.billing)}</span>
-                </div>
-              )}
+              <div className="flex justify-between text-xs border-t border-red-200 mt-3 pt-2 text-neutral-500">
+                <span>Internal total production cost (not shown to the customer)</span>
+                <span className="font-semibold text-neutral-700">{fmt(totals.total)}{Number(form.overheadPct) > 0 ? ` · incl. overheads ${fmt(totals.costWithOverhead)}` : ""}</span>
+              </div>
             </div>
 
             {/* Company seal */}
@@ -1686,10 +1742,16 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
 
             <div className="flex justify-end gap-2 items-center">
               <button
-                onClick={() => printQuotation({ ...form, projectId: form.projectId.trim() }, activeId)}
+                onClick={() => printQuotation({ ...form, projectId: form.projectId.trim() }, activeId, "internal")}
                 className="inline-flex items-center gap-1.5 border border-neutral-300 hover:border-red-400 hover:text-red-600 text-neutral-700 text-sm font-semibold px-4 py-2 rounded-lg transition"
               >
-                <Printer size={15} /> Print PDF
+                <Printer size={15} /> Internal Costing PDF
+              </button>
+              <button
+                onClick={() => printQuotation({ ...form, projectId: form.projectId.trim() }, activeId, "customer")}
+                className="inline-flex items-center gap-1.5 border border-neutral-300 hover:border-red-400 hover:text-red-600 text-neutral-700 text-sm font-semibold px-4 py-2 rounded-lg transition"
+              >
+                <Printer size={15} /> Customer Quote PDF
               </button>
               <button onClick={() => setOpen(false)} className="px-4 py-2 text-sm font-semibold text-neutral-600 hover:text-neutral-900">Cancel</button>
               {hasDupPartIds && <span className="text-xs text-red-600 mr-1">Fix the duplicate Part IDs to save.</span>}
@@ -1703,7 +1765,8 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
 }
 
 
-function QuotationPrintLayout({ q, company, files }) {
+function QuotationPrintLayout({ q, company, files, mode = "customer" }) {
+  const internal = mode === "internal";
   const t = quotationTotals(q);
   const th = { textAlign: "left", padding: 6, borderBottom: "1px solid #333" };
   const thr = { ...th, textAlign: "right" };
@@ -1742,7 +1805,8 @@ function QuotationPrintLayout({ q, company, files }) {
           <p style={{ fontSize: 12, color: "#666", margin: 0 }}>GSTIN: {company?.gstin || "—"}</p>
         </div>
         <div style={{ textAlign: "right" }}>
-          <h2 style={{ fontSize: 18, margin: 0 }}>QUOTATION</h2>
+          <h2 style={{ fontSize: 18, margin: 0 }}>{internal ? "INTERNAL COSTING SHEET" : "QUOTATION"}</h2>
+          {internal && <p style={{ fontSize: 11, color: "#dc2626", margin: 0, fontWeight: "bold" }}>Confidential — not for the customer</p>}
           <p style={{ fontSize: 12, margin: 0 }}>Internal Quotation ID: <strong>{q.projectId}</strong></p>
           <p style={{ fontSize: 12, margin: 0 }}>Date: {formatDateDMY(q.date)}</p>
         </div>
@@ -1756,6 +1820,7 @@ function QuotationPrintLayout({ q, company, files }) {
       {fileLine("Ownership documents", files?.ownership)}
       {fileLine("Design files", files?.design)}
 
+      {internal && (<>
       <h3 style={h3}>Costing</h3>
       <p style={{ fontSize: 12, fontWeight: "bold", margin: "4px 0 4px" }}>Design Cost (3D design)</p>
       <table style={tbl}>
@@ -1836,10 +1901,16 @@ function QuotationPrintLayout({ q, company, files }) {
             <tr><td style={{ padding: 3 }}>MHR</td><td style={{ padding: 3, textAlign: "right" }}>{fmt(t.mhr)}</td></tr>
             <tr><td style={{ padding: 3 }}>Labour</td><td style={{ padding: 3, textAlign: "right" }}>{fmt(t.labour)}</td></tr>
             <tr><td style={{ padding: 3 }}>Outsourcing</td><td style={{ padding: 3, textAlign: "right" }}>{fmt(t.outsourcing)}</td></tr>
-            <tr style={{ borderTop: "2px solid #dc2626", fontWeight: "bold", color: "#dc2626" }}><td style={{ padding: 3 }}>Total Cost</td><td style={{ padding: 3, textAlign: "right" }}>{fmt(t.total)}</td></tr>
+            <tr style={{ borderTop: "2px solid #dc2626", fontWeight: "bold", color: "#dc2626" }}><td style={{ padding: 3 }}>Total Production Cost</td><td style={{ padding: 3, textAlign: "right" }}>{fmt(t.total)}</td></tr>
+            {Number(q.overheadPct) > 0 && (<>
+              <tr style={{ color: "#dc2626" }}><td style={{ padding: 3 }}>Overheads ({q.overheadPct}%)</td><td style={{ padding: 3, textAlign: "right" }}>{fmt(t.overhead)}</td></tr>
+              <tr style={{ fontWeight: "bold", color: "#dc2626" }}><td style={{ padding: 3 }}>Cost incl. overheads</td><td style={{ padding: 3, textAlign: "right" }}>{fmt(t.costWithOverhead)}</td></tr>
+            </>)}
           </tbody>
         </table>
       </div>
+
+      </>)}
 
       {parts.length > 0 && (
         <>
@@ -1851,6 +1922,11 @@ function QuotationPrintLayout({ q, company, files }) {
                 <tr key={p.id}><td style={td}>{q.projectId || "—"}</td><td style={td}>{p.partId || "—"}</td><td style={td}>{p.part}</td><td style={tdr}>{fmt(p.amount)}</td></tr>
               ))}
               <tr style={{ fontWeight: "bold", color: "#dc2626" }}><td style={td} colSpan={3}>Total billing amount</td><td style={tdr}>{fmt(t.billing)}</td></tr>
+              {t.gstType === "cgst_sgst" && (<>
+                <tr><td style={td} colSpan={3}>SGST @ {Number(q.sgstRate || 0)}%</td><td style={tdr}>{fmt(t.sgst)}</td></tr>
+                <tr><td style={td} colSpan={3}>CGST @ {Number(q.cgstRate || 0)}%</td><td style={tdr}>{fmt(t.cgst)}</td></tr>
+              </>)}
+              {t.gstType === "igst" && <tr><td style={td} colSpan={3}>IGST @ {Number(q.igstRate || 0)}%</td><td style={tdr}>{fmt(t.igst)}</td></tr>}
             </tbody>
           </table>
         </>
@@ -1880,8 +1956,8 @@ function QuotationPrintLayout({ q, company, files }) {
       )}
 
       <div style={{ marginTop: 20, border: "2px solid #dc2626", borderRadius: 6, padding: "10px 14px", display: "flex", justifyContent: "space-between", alignItems: "center", pageBreakInside: "avoid" }}>
-        <span style={{ fontSize: 13, fontWeight: "bold", textTransform: "uppercase", color: "#dc2626" }}>Total Quotation Cost</span>
-        <span style={{ fontSize: 20, fontWeight: "bold", color: "#dc2626" }}>{fmt(t.total)}</span>
+        <span style={{ fontSize: 13, fontWeight: "bold", textTransform: "uppercase", color: "#dc2626" }}>Final Quote{t.gst > 0 ? " (incl. GST)" : ""}</span>
+        <span style={{ fontSize: 20, fontWeight: "bold", color: "#dc2626" }}>{fmt(t.finalQuote)}</span>
       </div>
 
       <div style={{ pageBreakInside: "avoid" }}>
