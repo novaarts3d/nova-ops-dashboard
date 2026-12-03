@@ -2,7 +2,7 @@ import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from "re
 import * as XLSX from "xlsx";
 import {
   LayoutDashboard, Package, Users, CalendarCheck, Wallet, Briefcase,
-  CreditCard, Plus, Trash2, AlertTriangle, X, Loader2, Pencil, Truck, Printer, Receipt, ShieldCheck, Boxes, Search, Building2, Workflow, ArrowRight, ArrowLeft, FileSpreadsheet, ArrowUpDown, Lock, LogOut, ClipboardList, FileText, Upload, CheckCircle2, Download, MessageCircle, CalendarDays, Mail, Send, Clock, XCircle, Info, Trophy, Bell, HelpCircle, ChevronDown
+  CreditCard, Plus, Trash2, AlertTriangle, X, Loader2, Pencil, Truck, Printer, Receipt, ShieldCheck, Boxes, Search, Building2, Workflow, ArrowRight, ArrowLeft, FileSpreadsheet, ArrowUpDown, Lock, LogOut, ClipboardList, FileText, Upload, CheckCircle2, Download, MessageCircle, CalendarDays, Mail, Send, Clock, XCircle, Info, Trophy, Bell, HelpCircle, ChevronDown, ChevronRight, MoreHorizontal, Settings, BarChart3, Coffee
 } from "lucide-react";
 import { supabase } from "./supabaseClient.js";
 import { useAuth } from "./auth/AuthContext.jsx";
@@ -4050,21 +4050,90 @@ function AttendanceTab({ records, setRecords, employees, company, setPrintConten
 
   const isFutureDate = date > todayISO();
 
+  // ---- redesigned view state (all derived from the same draft/saved data as before) ----
+  const [filter, setFilter] = useState("all");
+  const [markFor, setMarkFor] = useState(null); // employee name, "__pick" or null
+  const [showWa, setShowWa] = useState(false);
+  const [showLeave, setShowLeave] = useState(false);
+  const [menuFor, setMenuFor] = useState(null);
+  const historyRef = useRef(null);
+
+  const LEAVE_STATUSES = ["CL", "Half CL", "ML"];
+  const rowsView = employees.map((e, i) => ({ e, i, status: statusFor(e.name) }));
+  const cntPresent = rowsView.filter((r) => r.status === "Present").length;
+  const cntLeave = rowsView.filter((r) => LEAVE_STATUSES.includes(r.status)).length;
+  const cntAbsent = totalEmployees - cntPresent - cntLeave; // Half-day + not marked, same as the WhatsApp "Absent"
+  const pct = (n) => (totalEmployees ? Math.round((n / totalEmployees) * 100) : 0);
+  const visibleRows = rowsView.filter((r) =>
+    filter === "present" ? r.status === "Present"
+    : filter === "leave" ? LEAVE_STATUSES.includes(r.status)
+    : filter === "absent" ? r.status !== "Present" && !LEAVE_STATUSES.includes(r.status)
+    : true
+  );
+  const hasDraft = Object.keys(draft).length + Object.keys(draftPermission).length + Object.keys(draftSlot).length > 0;
+
+  const fmtDay = (iso) => new Date(`${iso}T00:00:00`).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+  const weekday = new Date(`${date}T00:00:00`).toLocaleDateString("en-US", { weekday: "short" });
+  const nextDay = () => {
+    const d = new Date(`${date}T00:00:00`);
+    d.setDate(d.getDate() + 1);
+    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    if (iso <= todayISO()) setDate(iso);
+  };
+  const halfClYear = monthlyUsage.reduce((n, u) => n + u.halfCL, 0);
+  const permMonth = monthlyUsage.reduce((n, u) => n + u.permission, 0);
+  const monthName = new Date(`${date}T00:00:00`).toLocaleDateString("en-US", { month: "short" });
+  const emailHref = `mailto:?subject=${encodeURIComponent(`${company.name} — Daily Attendance ${date}`)}&body=${encodeURIComponent(buildWhatsAppMessage().replace(/\*/g, ""))}`;
+
+  const glass = "bg-white/75 backdrop-blur border border-white/70 rounded-2xl shadow-[0_8px_30px_rgba(30,41,90,0.08)]";
+  const AVATARS = ["bg-sky-100 text-sky-700", "bg-violet-100 text-violet-700", "bg-orange-100 text-orange-700", "bg-emerald-100 text-emerald-700", "bg-pink-100 text-pink-700", "bg-indigo-100 text-indigo-700"];
+  const pillTone = { Present: "bg-emerald-100 text-emerald-700", "Half-day": "bg-amber-100 text-amber-700", CL: "bg-blue-100 text-blue-700", "Half CL": "bg-sky-100 text-sky-700", ML: "bg-violet-100 text-violet-700" };
+  const initialsOf = (n) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
+
+  // donut: present / leave / absent arcs
+  const R = 46, C = 2 * Math.PI * R;
+  const arcs = [
+    { n: cntPresent, color: "#22c55e" },
+    { n: cntLeave, color: "#f59e0b" },
+    { n: cntAbsent, color: "#ef4444" },
+  ];
+  let offset = 0;
+
+  const markEmp = markFor && markFor !== "__pick" ? markFor : null;
+
   return (
     <div className="space-y-4">
-      <div className="flex justify-between items-center flex-wrap gap-3">
-        <h2 className="font-bold text-lg text-neutral-900">Attendance</h2>
+      {/* page header */}
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <div className="flex items-center gap-3">
+          <div className="h-12 w-12 rounded-2xl bg-white shadow flex items-center justify-center text-amber-600"><CalendarCheck size={26} /></div>
+          <div>
+            <h2 className="text-2xl font-bold text-neutral-900 leading-tight">Attendance Management</h2>
+            <p className="text-sm text-neutral-500">Track daily attendance, leaves and permissions</p>
+          </div>
+        </div>
         <div className="flex items-center gap-2">
           <input
             type="date"
-            className={inputCls}
+            className="h-10 rounded-xl border border-neutral-200 bg-white px-3 text-sm font-medium shadow-sm focus:outline-none focus:ring-2 focus:ring-amber-400"
             value={date}
             max={todayISO()}
-            onChange={(e) => setDate(e.target.value)}
+            onChange={(e) => e.target.value && setDate(e.target.value)}
           />
-          <AddButton onClick={save} text="Save day" disabled={isFutureDate} />
+          <button onClick={nextDay} disabled={date >= todayISO()} aria-label="Next day" className="h-10 w-10 rounded-xl border border-neutral-200 bg-white shadow-sm flex items-center justify-center text-neutral-600 hover:bg-neutral-50 disabled:opacity-40 disabled:cursor-not-allowed">
+            <ChevronRight size={18} />
+          </button>
+          <button
+            onClick={save}
+            disabled={isFutureDate}
+            className="h-10 px-5 rounded-xl text-sm font-semibold text-white shadow flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
+            style={{ background: "linear-gradient(180deg,#d9992f 0%,#8f5c14 100%)" }}
+          >
+            <Plus size={16} /> Save Day
+          </button>
         </div>
       </div>
+      {hasDraft && !isFutureDate && <div className="text-xs text-amber-700 text-right -mt-2">Unsaved changes — click Save Day to keep them.</div>}
 
       {isFutureDate && (
         <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-2 text-xs text-red-700 flex items-center gap-2">
@@ -4072,153 +4141,295 @@ function AttendanceTab({ records, setRecords, employees, company, setPrintConten
           <span><strong>{date}</strong> is a future date. Attendance can only be recorded for today or an earlier date — this entry will not be saved.</span>
         </div>
       )}
-
-      <div className="bg-white border border-neutral-200 rounded-xl p-4">
-        <div className="flex items-center justify-between flex-wrap gap-2 mb-2">
-          <div className="text-sm font-semibold text-neutral-800 flex items-center gap-1.5">
-            <MessageCircle size={15} className="text-emerald-600" /> Send today's summary via WhatsApp
-          </div>
-          <span className="text-xs text-neutral-400">Total {totalEmployees} · Present {presentCount} · Absent {absentCount}</span>
-        </div>
-        {whatsappRecipients.length === 0 ? (
-          <p className="text-xs text-neutral-400 mb-2">No recipients added yet — add the Director/MD's WhatsApp number below.</p>
-        ) : (
-          <div className="flex flex-wrap gap-2 mb-3">
-            {whatsappRecipients.map((r) => (
-              <div key={r.id} className="flex items-center gap-1.5 bg-emerald-50 border border-emerald-200 rounded-full pl-3 pr-1.5 py-1">
-                <a
-                  href={waLink(r.phone)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 hover:text-emerald-800"
-                >
-                  <MessageCircle size={13} /> {r.name}
-                </a>
-                <button onClick={() => removeRecipient(r.id, r.name)} className="text-emerald-400 hover:text-red-600 ml-1">
-                  <X size={12} />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-        <div className="flex items-center gap-2 flex-wrap">
-          <input
-            className={`${inputCls} w-36`}
-            placeholder="Name (e.g. Director)"
-            value={newRecipientName}
-            onChange={(e) => setNewRecipientName(e.target.value)}
-          />
-          <input
-            className={`${inputCls} w-40`}
-            placeholder="10-digit WhatsApp no."
-            value={newRecipientPhone}
-            onChange={(e) => setNewRecipientPhone(e.target.value.replace(/\D/g, ""))}
-          />
-          <button
-            onClick={addRecipient}
-            className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:text-red-700"
-          >
-            <Plus size={13} /> Add recipient
-          </button>
-        </div>
-      </div>
-
       {isSunday(date) && (
         <div className="bg-neutral-100 border border-neutral-200 rounded-xl px-4 py-2 text-xs text-neutral-600">
           <strong>Sunday — Weekly Holiday (H).</strong> Marked automatically in history/reports — no action needed unless someone actually worked, in which case mark them below.
         </div>
       )}
 
-      {employees.length === 0 ? (
-        <div className="text-center text-neutral-400 text-sm py-14 border border-dashed border-neutral-200 rounded-xl">
-          Add employees first (Employee Master Data tab) to start marking attendance.
-        </div>
-      ) : (
-        <div className="border border-neutral-200 rounded-xl divide-y divide-neutral-100 bg-white">
-          {employees.map((e) => (
-            <div key={e.id} className="flex items-center justify-between px-4 py-3 flex-wrap gap-2">
+      <div className="grid gap-4 lg:grid-cols-[300px_minmax(0,1fr)] items-start">
+        {/* ---------- left column ---------- */}
+        <div className="space-y-4">
+          <div className="relative h-44 rounded-2xl overflow-hidden shadow-md flex items-center justify-center" style={{ background: NAVY }}>
+            <svg className="absolute inset-0 w-full h-full" viewBox="0 0 300 176" preserveAspectRatio="none" aria-hidden="true">
+              <path d="M0 150 C90 60 190 150 300 50" fill="none" stroke="#e8a841" strokeOpacity="0.4" strokeWidth="1.2" />
+              <path d="M0 165 C100 90 200 160 300 80" fill="none" stroke="#f8d189" strokeOpacity="0.25" strokeWidth="1" />
+            </svg>
+            <div className="relative flex items-center gap-2"><NovaMark /><span className="text-4xl font-semibold tracking-wide text-white">NOVA</span></div>
+          </div>
+
+          <div className={`${glass} p-4`}>
+            <div className="flex items-center gap-3 mb-3">
+              <div className="h-10 w-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center"><CalendarCheck size={20} /></div>
               <div>
-                <div className="font-medium text-neutral-800 text-sm">{e.name}</div>
-                <div className="text-xs text-neutral-400">
-                  {e.role}{e.department ? ` · ${e.department}` : ""}{e.employeeId ? ` · ID: ${e.employeeId}` : ""}
-                </div>
-              </div>
-              <div className="flex items-center gap-1.5 flex-wrap">
-                {statusOptions.map((s) => (
-                  <button
-                    key={s}
-                    onClick={() => mark(e.name, s)}
-                    className={`text-xs font-semibold px-2.5 py-1 rounded-full border transition ${
-                      statusFor(e.name) === s
-                        ? {
-                            Present: "bg-emerald-600 text-white border-emerald-600",
-                            "Half-day": "bg-amber-500 text-white border-amber-500",
-                            CL: "bg-blue-600 text-white border-blue-600",
-                            "Half CL": "bg-sky-400 text-white border-sky-400",
-                            ML: "bg-neutral-600 text-white border-neutral-600",
-                          }[s]
-                        : "text-neutral-500 border-neutral-200 hover:bg-neutral-50"
-                    }`}
-                  >
-                    {s}
-                  </button>
-                ))}
-                <span className="w-px h-4 bg-neutral-200 mx-0.5" />
-                <button
-                  onClick={() => togglePermission(e.name)}
-                  className={`text-xs font-semibold px-2.5 py-1 rounded-full border transition ${
-                    permissionFor(e.name)
-                      ? "bg-amber-400 text-white border-amber-400"
-                      : "text-neutral-500 border-neutral-200 hover:bg-neutral-50"
-                  }`}
-                  title="Permission is independent of the day's main status — both can be active together"
-                >
-                  Permission
-                </button>
-                {permissionFor(e.name) && (
-                  <select
-                    className="border border-neutral-300 rounded-lg px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-red-500"
-                    value={slotFor(e.name)}
-                    onChange={(ev) => markSlot(e.name, ev.target.value)}
-                  >
-                    <PermissionSlotOptions />
-                  </select>
-                )}
+                <div className="font-bold text-neutral-900">Today's Summary</div>
+                <div className="text-xs text-neutral-500">{weekday}, {fmtDay(date)}</div>
               </div>
             </div>
-          ))}
-        </div>
-      )}
-
-      <div className="bg-white border border-neutral-200 rounded-xl p-4">
-        <div className="text-sm font-semibold text-neutral-800 mb-2">
-          Leave usage — CL/ML for {usageYear}, Permission for {usageMonth}
-        </div>
-        <ul className="text-xs text-neutral-400 mb-3 space-y-0.5 list-disc pl-4">
-          <li>12 Casual Leave (CL) per year — no carryover to next year.</li>
-          <li>2 × Half CL = 1 CL, counted against the same 12/year quota.</li>
-          <li>12 Medical Leave (ML) per year — no carryover to next year.</li>
-          <li>4 Permissions per month — no carryover to next month.</li>
-          <li>Sundays count as a weekly holiday (H) automatically.</li>
-        </ul>
-        <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
-          {monthlyUsage.map((u) => {
-            const over = u.cl > LEAVE_LIMITS.CL || u.ml > LEAVE_LIMITS.ML || u.permission > LEAVE_LIMITS.Permission;
-            return (
-              <div key={u.name} className={`text-xs rounded-lg border px-3 py-2 ${over ? "border-red-200 bg-red-50" : "border-neutral-200 bg-neutral-50"}`}>
-                <div className="font-semibold text-neutral-800">{u.name}</div>
-                <div className={u.cl > LEAVE_LIMITS.CL ? "text-red-600 font-semibold" : "text-neutral-500"}>
-                  CL (year): {formatLeaveCount(u.cl)}/{LEAVE_LIMITS.CL}{u.halfCL > 0 ? ` (incl. ${u.halfCL} Half CL)` : ""}
+            <div className="flex items-center gap-4">
+              <div className="relative h-28 w-28 shrink-0">
+                <svg viewBox="0 0 120 120" className="h-full w-full -rotate-90">
+                  <circle cx="60" cy="60" r={R} fill="none" stroke="#e5e7eb" strokeWidth="12" />
+                  {totalEmployees > 0 && arcs.map((a, i) => {
+                    const len = (a.n / totalEmployees) * C;
+                    const el = a.n > 0 && <circle key={i} cx="60" cy="60" r={R} fill="none" stroke={a.color} strokeWidth="12" strokeDasharray={`${len} ${C - len}`} strokeDashoffset={-offset} />;
+                    offset += len;
+                    return el;
+                  })}
+                </svg>
+                <div className="absolute inset-0 flex flex-col items-center justify-center">
+                  <div className="text-xl font-bold text-neutral-900">{pct(cntPresent)}%</div>
+                  <div className="text-[11px] text-neutral-500">Attendance</div>
                 </div>
-                <div className={u.ml > LEAVE_LIMITS.ML ? "text-red-600 font-semibold" : "text-neutral-500"}>ML (year): {u.ml}/{LEAVE_LIMITS.ML}</div>
-                <div className={u.permission > LEAVE_LIMITS.Permission ? "text-red-600 font-semibold" : "text-neutral-500"}>Permission (month): {u.permission}/{LEAVE_LIMITS.Permission}</div>
               </div>
-            );
-          })}
+              <ul className="flex-1 space-y-2 text-sm">
+                {[["Present", cntPresent, "bg-green-500"], ["On Leave", cntLeave, "bg-amber-500"], ["Absent", cntAbsent, "bg-red-500"]].map(([l, n, c]) => (
+                  <li key={l} className="flex items-center gap-2"><span className={`h-2.5 w-2.5 rounded-full ${c}`} /><span className="flex-1 text-neutral-600">{l}</span><span className="font-semibold text-neutral-900">{n}</span></li>
+                ))}
+              </ul>
+            </div>
+          </div>
+
+          <div className={`${glass} p-4`}>
+            <div className="flex items-center gap-2 font-bold text-neutral-900 mb-3"><ClipboardList size={18} className="text-indigo-600" /> Quick Actions</div>
+            <div className="grid grid-cols-2 gap-2.5">
+              {[
+                { label: "Send Daily Summary", icon: MessageCircle, tone: "bg-emerald-50 text-emerald-700", on: () => setShowWa(true) },
+                { label: "Email Attendance", icon: Mail, tone: "bg-violet-50 text-violet-700", href: emailHref },
+                { label: "Mark Leave / Permission", icon: FileText, tone: "bg-indigo-50 text-indigo-700", on: () => setMarkFor("__pick") },
+                { label: "Attendance Report", icon: BarChart3, tone: "bg-sky-50 text-sky-700", on: () => historyRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }) },
+              ].map((q) => {
+                const QI = q.icon;
+                const cls = `rounded-xl px-3 py-3 text-left text-sm font-semibold flex items-center gap-2 shadow-sm hover:shadow transition ${q.tone}`;
+                const inner = (<><QI size={20} className="shrink-0" /><span className="leading-tight">{q.label}</span></>);
+                return q.href
+                  ? <a key={q.label} href={q.href} className={cls}>{inner}</a>
+                  : <button key={q.label} onClick={q.on} className={cls}>{inner}</button>;
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* ---------- right column ---------- */}
+        <div className="space-y-4 min-w-0">
+          <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+            {[
+              { label: "Total Employees", n: totalEmployees, icon: Users, ring: "from-blue-50 to-white text-blue-600" },
+              { label: "Present", n: cntPresent, pct: pct(cntPresent), icon: CheckCircle2, ring: "from-emerald-50 to-white text-emerald-600" },
+              { label: "Absent", n: cntAbsent, pct: pct(cntAbsent), icon: XCircle, ring: "from-red-50 to-white text-red-500" },
+              { label: "On Leave", n: cntLeave, pct: pct(cntLeave), icon: Coffee, ring: "from-amber-50 to-white text-amber-600" },
+            ].map((c) => {
+              const CI = c.icon;
+              return (
+                <div key={c.label} className={`rounded-2xl border border-white/70 shadow-[0_8px_30px_rgba(30,41,90,0.08)] p-4 bg-gradient-to-br ${c.ring.split(" ").slice(0, 2).join(" ")}`}>
+                  <div className="flex items-center gap-3">
+                    <div className={`h-11 w-11 rounded-xl bg-white/80 shadow-sm flex items-center justify-center ${c.ring.split(" ")[2]}`}><CI size={24} /></div>
+                    <div>
+                      <div className="text-3xl font-bold text-neutral-900 leading-none">{c.n}</div>
+                      <div className="text-sm text-neutral-600 mt-1">{c.label}</div>
+                    </div>
+                    {c.pct !== undefined && <div className={`ml-auto self-end text-xs font-semibold ${c.ring.split(" ")[2]}`}>{c.pct}%</div>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className={`${glass} p-4`}>
+            <div className="flex items-center justify-between flex-wrap gap-2 mb-3">
+              <h3 className="text-lg font-bold text-neutral-900">Employee Attendance – {fmtDay(date)}</h3>
+              <div className="flex items-center gap-1.5">
+                {[["all", `All (${totalEmployees})`], ["present", `Present (${cntPresent})`], ["absent", `Absent (${cntAbsent})`], ["leave", `Leave (${cntLeave})`]].map(([k, l]) => (
+                  <button
+                    key={k}
+                    onClick={() => setFilter(k)}
+                    className={`text-xs font-semibold px-3 py-1.5 rounded-full border transition ${filter === k ? "text-[#2a1c05] border-amber-400 shadow-sm" : "bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-50"}`}
+                    style={filter === k ? { background: GOLD } : undefined}
+                  >
+                    {l}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {employees.length === 0 ? (
+              <div className="text-center text-neutral-400 text-sm py-14 border border-dashed border-neutral-200 rounded-xl">
+                Add employees first (Employee Master Data tab) to start marking attendance.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm min-w-[820px]">
+                  <thead>
+                    <tr className="text-left text-xs font-semibold text-neutral-500 border-b border-neutral-100">
+                      <th className="py-2 pl-2 w-8">#</th><th className="py-2">Employee</th><th className="py-2">Designation</th><th className="py-2">Department</th><th className="py-2">Status</th><th className="py-2">Permission</th><th className="py-2 text-right pr-2">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visibleRows.length === 0 && (
+                      <tr><td colSpan={7} className="py-10 text-center text-neutral-400">No employees match this filter.</td></tr>
+                    )}
+                    {visibleRows.map(({ e, i, status }, n) => (
+                      <tr key={e.id} className="border-b border-neutral-100 last:border-0">
+                        <td className="py-3 pl-2 text-neutral-500">{n + 1}</td>
+                        <td className="py-3">
+                          <div className="flex items-center gap-3">
+                            <span className={`h-9 w-9 rounded-full flex items-center justify-center text-xs font-bold ${AVATARS[i % AVATARS.length]}`}>{initialsOf(e.name)}</span>
+                            <div>
+                              <div className="font-semibold text-neutral-900 leading-tight">{e.name}</div>
+                              {e.employeeId && <div className="text-[11px] text-neutral-400">ID: {e.employeeId}</div>}
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3 text-neutral-700">{e.role || "—"}</td>
+                        <td className="py-3">
+                          {e.department ? (
+                            <span className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700">
+                              {/mech/i.test(e.department) ? <Settings size={13} /> : <Building2 size={13} />} {e.department}
+                            </span>
+                          ) : "—"}
+                        </td>
+                        <td className="py-3">
+                          <span className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full ${pillTone[status] || "bg-neutral-100 text-neutral-500"}`}>
+                            <span className="h-1.5 w-1.5 rounded-full bg-current" /> {status || "Not marked"}
+                          </span>
+                        </td>
+                        <td className="py-3 text-xs text-neutral-600">
+                          {permissionFor(e.name) ? <span className="px-2 py-1 rounded-full bg-amber-50 text-amber-700 font-semibold">{slotFor(e.name)}</span> : <span className="text-neutral-300">—</span>}
+                        </td>
+                        <td className="py-3 pr-2">
+                          <div className="flex items-center justify-end gap-2 relative">
+                            <button onClick={() => setMarkFor(e.name)} aria-label={`Mark attendance for ${e.name}`} title="Mark attendance" className="h-8 w-8 rounded-lg border border-neutral-200 bg-white flex items-center justify-center text-neutral-600 hover:bg-neutral-50"><Pencil size={14} /></button>
+                            <button onClick={() => setMenuFor(menuFor === e.id ? null : e.id)} aria-label="Quick mark" title="Quick mark" className="h-8 w-8 rounded-lg border border-neutral-200 bg-white flex items-center justify-center text-neutral-600 hover:bg-neutral-50"><MoreHorizontal size={14} /></button>
+                            {menuFor === e.id && (
+                              <>
+                                <div className="fixed inset-0 z-10" onClick={() => setMenuFor(null)} />
+                                <div className="absolute right-0 top-full mt-1 z-20 w-36 rounded-xl border border-neutral-200 bg-white shadow-lg p-1">
+                                  {statusOptions.map((st) => (
+                                    <button key={st} onClick={() => { mark(e.name, st); setMenuFor(null); }} className={`w-full text-left text-xs font-semibold px-3 py-2 rounded-lg hover:bg-neutral-100 ${status === st ? "text-amber-700" : "text-neutral-700"}`}>
+                                      Mark {st}
+                                    </button>
+                                  ))}
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          <div className={`${glass} p-3 flex items-center gap-4 flex-wrap`}>
+            <div className="rounded-xl bg-violet-100 text-violet-800 px-4 py-2.5 flex items-center gap-3">
+              <CalendarDays size={22} />
+              <div><div className="font-bold leading-tight">Leave Usage – {usageYear}</div><div className="text-xs">CL / ML and Permission summary</div></div>
+            </div>
+            <div className="flex items-center gap-2 text-sm"><span className="h-10 w-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center"><CalendarCheck size={20} /></span><div><div className="text-xs text-neutral-500">CL (Casual Leave)</div><div className="font-bold">{LEAVE_LIMITS.CL} / year</div></div></div>
+            <div className="flex items-center gap-2 text-sm"><span className="h-10 w-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center"><Users size={20} /></span><div><div className="text-xs text-neutral-500">Half CL</div><div className="font-bold">{halfClYear} used</div></div></div>
+            <div className="flex items-center gap-2 text-sm"><span className="h-10 w-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center"><Clock size={20} /></span><div><div className="text-xs text-neutral-500">Permission ({monthName})</div><div className="font-bold">{permMonth}</div></div></div>
+            <button onClick={() => setShowLeave(!showLeave)} className="ml-auto text-sm font-semibold px-4 py-2 rounded-xl border border-neutral-300 bg-white hover:bg-neutral-50 flex items-center gap-1.5">
+              {showLeave ? "Hide Leave Details" : "View Leave Details"} <ArrowRight size={14} />
+            </button>
+          </div>
+
+          {showLeave && (
+            <div className={`${glass} p-4`}>
+              <div className="text-sm font-semibold text-neutral-800 mb-2">Leave usage per employee — CL/ML for {usageYear}, Permission for {usageMonth}</div>
+              <ul className="text-xs text-neutral-500 mb-3 space-y-0.5 list-disc pl-4">
+                <li>12 Casual Leave (CL) per year — no carryover to next year.</li>
+                <li>2 × Half CL = 1 CL, counted against the same 12/year quota.</li>
+                <li>12 Medical Leave (ML) per year — no carryover to next year.</li>
+                <li>4 Permissions per month — no carryover to next month.</li>
+                <li>Sundays count as a weekly holiday (H) automatically.</li>
+              </ul>
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+                {monthlyUsage.map((u) => {
+                  const over = u.cl > LEAVE_LIMITS.CL || u.ml > LEAVE_LIMITS.ML || u.permission > LEAVE_LIMITS.Permission;
+                  return (
+                    <div key={u.name} className={`text-xs rounded-lg border px-3 py-2 ${over ? "border-red-200 bg-red-50" : "border-neutral-200 bg-white"}`}>
+                      <div className="font-semibold text-neutral-800">{u.name}</div>
+                      <div className={u.cl > LEAVE_LIMITS.CL ? "text-red-600 font-semibold" : "text-neutral-500"}>
+                        CL (year): {formatLeaveCount(u.cl)}/{LEAVE_LIMITS.CL}{u.halfCL > 0 ? ` (incl. ${u.halfCL} Half CL)` : ""}
+                      </div>
+                      <div className={u.ml > LEAVE_LIMITS.ML ? "text-red-600 font-semibold" : "text-neutral-500"}>ML (year): {u.ml}/{LEAVE_LIMITS.ML}</div>
+                      <div className={u.permission > LEAVE_LIMITS.Permission ? "text-red-600 font-semibold" : "text-neutral-500"}>Permission (month): {u.permission}/{LEAVE_LIMITS.Permission}</div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
-      <div>
+      {/* WhatsApp recipients (opened from Quick Actions) */}
+      {showWa && (
+        <Modal title="Send daily summary via WhatsApp" onClose={() => setShowWa(false)}>
+          <div className="text-xs text-neutral-500 mb-3">Total {totalEmployees} · Present {presentCount} · Absent {absentCount} (saved data for {date})</div>
+          {whatsappRecipients.length === 0 ? (
+            <p className="text-xs text-neutral-400 mb-3">No recipients added yet — add the Director/MD's WhatsApp number below.</p>
+          ) : (
+            <div className="flex flex-wrap gap-2 mb-3">
+              {whatsappRecipients.map((r) => (
+                <div key={r.id} className="flex items-center gap-1.5 bg-emerald-50 border border-emerald-200 rounded-full pl-3 pr-1.5 py-1">
+                  <a href={waLink(r.phone)} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 hover:text-emerald-800">
+                    <MessageCircle size={13} /> {r.name}
+                  </a>
+                  <button onClick={() => removeRecipient(r.id, r.name)} className="text-emerald-400 hover:text-red-600 ml-1"><X size={12} /></button>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="flex items-center gap-2 flex-wrap">
+            <input className={`${inputCls} w-36`} placeholder="Name (e.g. Director)" value={newRecipientName} onChange={(e) => setNewRecipientName(e.target.value)} />
+            <input className={`${inputCls} w-40`} placeholder="10-digit WhatsApp no." value={newRecipientPhone} onChange={(e) => setNewRecipientPhone(e.target.value.replace(/\D/g, ""))} />
+            <button onClick={addRecipient} className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:text-red-700"><Plus size={13} /> Add recipient</button>
+          </div>
+        </Modal>
+      )}
+
+      {/* Mark attendance / leave / permission for one employee (changes are drafts until Save Day) */}
+      {markFor && (
+        <Modal title={markEmp ? `Mark attendance — ${markEmp}` : "Mark leave / permission"} onClose={() => setMarkFor(null)}>
+          {!markEmp && (
+            <Field label="Employee">
+              <select className={inputCls} defaultValue="" onChange={(e) => e.target.value && setMarkFor(e.target.value)}>
+                <option value="" disabled>Select employee…</option>
+                {employees.map((e) => <option key={e.id} value={e.name}>{e.name}</option>)}
+              </select>
+            </Field>
+          )}
+          {markEmp && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap gap-2">
+                {statusOptions.map((st) => (
+                  <button key={st} onClick={() => mark(markEmp, st)}
+                    className={`text-xs font-semibold px-3 py-1.5 rounded-full border transition ${statusFor(markEmp) === st ? "text-[#2a1c05] border-amber-400" : "text-neutral-600 border-neutral-200 hover:bg-neutral-50"}`}
+                    style={statusFor(markEmp) === st ? { background: GOLD } : undefined}>
+                    {st}
+                  </button>
+                ))}
+              </div>
+              <label className="flex items-center gap-2 text-sm text-neutral-700" title="Permission is independent of the day's main status — both can be active together">
+                <input type="checkbox" className="w-4 h-4 accent-amber-500" checked={permissionFor(markEmp)} onChange={() => togglePermission(markEmp)} />
+                Also took permission this day
+              </label>
+              {permissionFor(markEmp) && (
+                <Field label="Permission slot">
+                  <select className={inputCls} value={slotFor(markEmp)} onChange={(ev) => markSlot(markEmp, ev.target.value)}><PermissionSlotOptions /></select>
+                </Field>
+              )}
+              <div className="flex justify-end"><AddButton onClick={() => setMarkFor(null)} text="Done" /></div>
+              <p className="text-xs text-neutral-400">This is a draft until you click Save Day.</p>
+            </div>
+          )}
+        </Modal>
+      )}
+
+      <div ref={historyRef}>
         <div className="flex justify-between items-center flex-wrap gap-3 mt-6 mb-2">
           <h3 className="font-semibold text-sm text-neutral-600">History</h3>
           <div className="flex items-center gap-2 flex-wrap">
