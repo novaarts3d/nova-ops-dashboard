@@ -1086,22 +1086,21 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
             {/* 3 — Costing */}
             <QuotationSection number="3" title="Costing" subtitle="Design cost + material cost (from Inventory) + machine hour running cost.">
               <div className="space-y-5">
-                {/* Design cost — one row per part, Project ID linked to Orders / Projects */}
+                {/* Design cost — one row per part; Quotation ID comes from the Internal Quotation ID in section 1 */}
                 <div>
                   <h5 className="text-sm font-semibold text-neutral-700 mb-2">Design Cost — 3D design done by the company</h5>
                   <div className="space-y-2">
                     <div className="grid grid-cols-12 gap-2 text-[11px] font-semibold text-neutral-500 uppercase px-1">
-                      <span className="col-span-5">Project ID</span>
+                      <span className="col-span-5">Quotation ID</span>
                       <span className="col-span-3">Part ID</span>
                       <span className="col-span-3">Design Cost (₹)</span>
                       <span className="col-span-1"></span>
                     </div>
                     {form.designCosts.map((d) => (
                       <div key={d.id} className="grid grid-cols-12 gap-2 items-center">
-                        <select className={`${inputCls} col-span-5`} value={d.projectId || ""} onChange={(e) => updateRow("designCosts", d.id, { projectId: e.target.value })}>
-                          <option value="">— select project from Orders / Projects —</option>
-                          {projectOptions(d.projectId).map((n) => (<option key={n} value={n}>{projectLabel(n)}</option>))}
-                        </select>
+                        <div className={`${inputCls} col-span-5 bg-neutral-50 text-neutral-700 flex items-center`}>
+                          {form.projectId || <span className="text-neutral-400">Enter the Internal Quotation ID in 1</span>}
+                        </div>
                         <div className="col-span-3">
                           <input
                             className={`${inputCls} w-full ${dupDesign.has(partKey(d.partId)) ? "border-red-400 bg-red-50" : ""}`}
@@ -1125,7 +1124,6 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                       </button>
                       <div className="text-sm">Design cost total: <span className="font-bold">{fmt(totals.design)}</span></div>
                     </div>
-                    {orders.length === 0 && <p className="text-[11px] text-neutral-400">No orders yet — add a project in Orders / Projects and it will appear in this dropdown.</p>}
                   </div>
                 </div>
 
@@ -1454,10 +1452,10 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
             </QuotationSection>
 
             {/* 4 — Part-wise Billing Amount */}
-            <QuotationSection number="4" title="Part-wise Billing Amount" subtitle="Project ID (from Orders / Projects), Part ID, Part Name and Amount — use + to add more parts.">
+            <QuotationSection number="4" title="Part-wise Billing Amount" subtitle="Quotation ID (from the Internal Quotation ID in 1), Part ID, Part Name and Amount — use + to add more parts.">
               <div className="space-y-2">
                 <div className="grid grid-cols-12 gap-2 text-[11px] font-semibold text-neutral-500 uppercase px-1">
-                  <span className="col-span-3">Project ID</span>
+                  <span className="col-span-3">Quotation ID</span>
                   <span className="col-span-2">Part ID</span>
                   <span className="col-span-4">Part Name</span>
                   <span className="col-span-2">Amount</span>
@@ -1465,10 +1463,9 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                 </div>
                 {form.partBilling.map((p) => (
                   <div key={p.id} className="grid grid-cols-12 gap-2 items-center">
-                    <select className={`${inputCls} col-span-3`} value={p.projectId || ""} onChange={(e) => updateRow("partBilling", p.id, { projectId: e.target.value })}>
-                      <option value="">— select project —</option>
-                      {projectOptions(p.projectId).map((n) => (<option key={n} value={n}>{projectLabel(n)}</option>))}
-                    </select>
+                    <div className={`${inputCls} col-span-3 bg-neutral-50 text-neutral-700 flex items-center truncate`}>
+                      {form.projectId || <span className="text-neutral-400">From 1</span>}
+                    </div>
                     <div className="col-span-2">
                       <input
                         className={`${inputCls} w-full ${dupBilling.has(partKey(p.partId)) ? "border-red-400 bg-red-50" : ""}`}
@@ -1728,6 +1725,15 @@ function QuotationPrintLayout({ q, company, files }) {
   const terms = filled(q.terms, "text");
 
   return (
+    <>
+    {/* Footer repeats at the bottom of every printed page (fixed) — the table's tfoot reserves its space so content never runs under it. */}
+    <div style={{ position: "fixed", left: 0, right: 0, bottom: 0, background: "#fff", padding: "0 24px" }}>
+      <div style={{ borderTop: "2px solid #dc2626", paddingTop: 5, textAlign: "center", fontSize: 10, color: "#444" }}>
+        1-8, Rajeshwari Nagar, kavalcheri Road, Thirumazhisai, Chennai - 600124
+      </div>
+    </div>
+    <table style={{ width: "100%", borderCollapse: "collapse" }}>
+    <tbody><tr><td style={{ padding: 0 }}>
     <div style={{ fontFamily: "Arial, sans-serif", padding: 24 }}>
       <div style={{ display: "flex", justifyContent: "space-between" }}>
         <div>
@@ -1753,12 +1759,12 @@ function QuotationPrintLayout({ q, company, files }) {
       <h3 style={h3}>Costing</h3>
       <p style={{ fontSize: 12, fontWeight: "bold", margin: "4px 0 4px" }}>Design Cost (3D design)</p>
       <table style={tbl}>
-        <thead><tr><th style={th}>Project ID</th><th style={th}>Part ID</th><th style={thr}>Design Cost</th></tr></thead>
+        <thead><tr><th style={th}>Quotation ID</th><th style={th}>Part ID</th><th style={thr}>Design Cost</th></tr></thead>
         <tbody>
           {designRows.map((d) => (
-            <tr key={d.id}><td style={td}>{d.projectId || "—"}</td><td style={td}>{d.partId || "—"}</td><td style={tdr}>{fmt(d.cost)}</td></tr>
+            <tr key={d.id}><td style={td}>{q.projectId || "—"}</td><td style={td}>{d.partId || "—"}</td><td style={tdr}>{fmt(d.cost)}</td></tr>
           ))}
-          <tr style={{ fontWeight: "bold" }}><td style={td} colSpan={2}>Design cost total</td><td style={tdr}>{fmt(t.design)}</td></tr>
+          <tr style={{ fontWeight: "bold", color: "#dc2626" }}><td style={td} colSpan={2}>Design cost total</td><td style={tdr}>{fmt(t.design)}</td></tr>
         </tbody>
       </table>
 
@@ -1771,7 +1777,7 @@ function QuotationPrintLayout({ q, company, files }) {
               {q.materials.map((m) => (
                 <tr key={m.id}><td style={td}>{m.name}</td><td style={tdr}>{m.qty} {m.unit}</td><td style={tdr}>{fmt(m.unitCost)}</td><td style={tdr}>{fmt(Number(m.qty || 0) * Number(m.unitCost || 0))}</td></tr>
               ))}
-              <tr style={{ fontWeight: "bold" }}><td style={td} colSpan={3}>Material total</td><td style={tdr}>{fmt(t.material)}</td></tr>
+              <tr style={{ fontWeight: "bold", color: "#dc2626" }}><td style={td} colSpan={3}>Material total</td><td style={tdr}>{fmt(t.material)}</td></tr>
             </tbody>
           </table>
         </>
@@ -1786,7 +1792,7 @@ function QuotationPrintLayout({ q, company, files }) {
               {q.mhr.map((m) => (
                 <tr key={m.id}><td style={td}>{m.name}</td><td style={tdr}>{m.hours}</td><td style={tdr}>{fmt(m.rate)}</td><td style={tdr}>{fmt(Number(m.hours || 0) * Number(m.rate || 0))}</td></tr>
               ))}
-              <tr style={{ fontWeight: "bold" }}><td style={td} colSpan={3}>MHR total</td><td style={tdr}>{fmt(t.mhr)}</td></tr>
+              <tr style={{ fontWeight: "bold", color: "#dc2626" }}><td style={td} colSpan={3}>MHR total</td><td style={tdr}>{fmt(t.mhr)}</td></tr>
             </tbody>
           </table>
         </>
@@ -1801,7 +1807,7 @@ function QuotationPrintLayout({ q, company, files }) {
               {q.labour.map((l) => (
                 <tr key={l.id}><td style={td}>{l.employeeName}</td><td style={tdr}>{l.hours || "—"}</td><td style={td}>{l.shiftType === "OT" ? "OT" : "GS"}</td><td style={td}>{formatDateDMY(l.date)}</td><td style={tdr}>{fmt(l.cost)}</td></tr>
               ))}
-              <tr style={{ fontWeight: "bold" }}><td style={td} colSpan={4}>Labour total</td><td style={tdr}>{fmt(t.labour)}</td></tr>
+              <tr style={{ fontWeight: "bold", color: "#dc2626" }}><td style={td} colSpan={4}>Labour total</td><td style={tdr}>{fmt(t.labour)}</td></tr>
             </tbody>
           </table>
         </>
@@ -1816,7 +1822,7 @@ function QuotationPrintLayout({ q, company, files }) {
               {outsourcing.map((o, i) => (
                 <tr key={o.id}><td style={td}>{i + 1}</td><td style={{ ...td, whiteSpace: "pre-wrap" }}>{o.text}</td><td style={tdr}>{fmt(o.cost)}</td></tr>
               ))}
-              <tr style={{ fontWeight: "bold" }}><td style={td} colSpan={2}>Outsourcing total cost</td><td style={tdr}>{fmt(t.outsourcing)}</td></tr>
+              <tr style={{ fontWeight: "bold", color: "#dc2626" }}><td style={td} colSpan={2}>Outsourcing total cost</td><td style={tdr}>{fmt(t.outsourcing)}</td></tr>
             </tbody>
           </table>
         </>
@@ -1830,7 +1836,7 @@ function QuotationPrintLayout({ q, company, files }) {
             <tr><td style={{ padding: 3 }}>MHR</td><td style={{ padding: 3, textAlign: "right" }}>{fmt(t.mhr)}</td></tr>
             <tr><td style={{ padding: 3 }}>Labour</td><td style={{ padding: 3, textAlign: "right" }}>{fmt(t.labour)}</td></tr>
             <tr><td style={{ padding: 3 }}>Outsourcing</td><td style={{ padding: 3, textAlign: "right" }}>{fmt(t.outsourcing)}</td></tr>
-            <tr style={{ borderTop: "1px solid #333", fontWeight: "bold" }}><td style={{ padding: 3 }}>Total Cost</td><td style={{ padding: 3, textAlign: "right" }}>{fmt(t.total)}</td></tr>
+            <tr style={{ borderTop: "2px solid #dc2626", fontWeight: "bold", color: "#dc2626" }}><td style={{ padding: 3 }}>Total Cost</td><td style={{ padding: 3, textAlign: "right" }}>{fmt(t.total)}</td></tr>
           </tbody>
         </table>
       </div>
@@ -1839,12 +1845,12 @@ function QuotationPrintLayout({ q, company, files }) {
         <>
           <h3 style={h3}>Part-wise Billing Amount</h3>
           <table style={tbl}>
-            <thead><tr><th style={th}>Project ID</th><th style={th}>Part ID</th><th style={th}>Part Name</th><th style={thr}>Amount</th></tr></thead>
+            <thead><tr><th style={th}>Quotation ID</th><th style={th}>Part ID</th><th style={th}>Part Name</th><th style={thr}>Amount</th></tr></thead>
             <tbody>
               {parts.map((p) => (
-                <tr key={p.id}><td style={td}>{p.projectId || "—"}</td><td style={td}>{p.partId || "—"}</td><td style={td}>{p.part}</td><td style={tdr}>{fmt(p.amount)}</td></tr>
+                <tr key={p.id}><td style={td}>{q.projectId || "—"}</td><td style={td}>{p.partId || "—"}</td><td style={td}>{p.part}</td><td style={tdr}>{fmt(p.amount)}</td></tr>
               ))}
-              <tr style={{ fontWeight: "bold" }}><td style={td} colSpan={3}>Total billing amount</td><td style={tdr}>{fmt(t.billing)}</td></tr>
+              <tr style={{ fontWeight: "bold", color: "#dc2626" }}><td style={td} colSpan={3}>Total billing amount</td><td style={tdr}>{fmt(t.billing)}</td></tr>
             </tbody>
           </table>
         </>
@@ -1874,8 +1880,8 @@ function QuotationPrintLayout({ q, company, files }) {
       )}
 
       <div style={{ marginTop: 20, border: "2px solid #dc2626", borderRadius: 6, padding: "10px 14px", display: "flex", justifyContent: "space-between", alignItems: "center", pageBreakInside: "avoid" }}>
-        <span style={{ fontSize: 13, fontWeight: "bold", textTransform: "uppercase" }}>Total Quotation Cost</span>
-        <span style={{ fontSize: 20, fontWeight: "bold", color: "#b91c1c" }}>{fmt(t.total)}</span>
+        <span style={{ fontSize: 13, fontWeight: "bold", textTransform: "uppercase", color: "#dc2626" }}>Total Quotation Cost</span>
+        <span style={{ fontSize: 20, fontWeight: "bold", color: "#dc2626" }}>{fmt(t.total)}</span>
       </div>
 
       <div style={{ pageBreakInside: "avoid" }}>
@@ -1899,6 +1905,10 @@ function QuotationPrintLayout({ q, company, files }) {
         </div>
       </div>
     </div>
+    </td></tr></tbody>
+    <tfoot><tr><td style={{ padding: 0 }}><div style={{ height: 44 }} /></td></tr></tfoot>
+    </table>
+    </>
   );
 }
 
