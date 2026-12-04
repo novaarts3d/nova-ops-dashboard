@@ -2456,6 +2456,7 @@ export default function NovaOps() {
             setPrintContent={setPrintContent}
             setPrintTitle={setPrintTitle}
             company={company}
+            partyRegistrations={partyRegistrations}
           />
         )}
         {tab === "purchaseOrders" && (
@@ -5767,7 +5768,485 @@ function StageParts({ parts, stage = {}, onChange }) {
   );
 }
 
-function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, employees, machines = [], timelineTags = [], setTimelineTags = () => {}, materialRequests = [], setMaterialRequests = () => {}, setPrintContent, setPrintTitle, company }) {
+// ===========================================================================
+// TAX INVOICE (Project Track Sheet) — one-page invoice similar to an Indian GST tax invoice
+// ===========================================================================
+const money2 = (n) => Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+// Indian-style amount in words (lakh / crore): "INR Four Thousand and Fifty Paise Only"
+function inrWords(amount) {
+  const ones = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"];
+  const tens = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
+  const two = (n) => (n < 20 ? ones[n] : tens[Math.floor(n / 10)] + (n % 10 ? " " + ones[n % 10] : ""));
+  const three = (n) => (n >= 100 ? ones[Math.floor(n / 100)] + " Hundred" + (n % 100 ? " " + two(n % 100) : "") : two(n));
+  const words = (n) => {
+    if (n === 0) return "Zero";
+    const parts = [];
+    const crore = Math.floor(n / 10000000); n %= 10000000;
+    const lakh = Math.floor(n / 100000); n %= 100000;
+    const thousand = Math.floor(n / 1000); n %= 1000;
+    if (crore) parts.push(three(crore) + " Crore");
+    if (lakh) parts.push(two(lakh) + " Lakh");
+    if (thousand) parts.push(two(thousand) + " Thousand");
+    if (n) parts.push(three(n));
+    return parts.join(" ");
+  };
+  const abs = Math.abs(Number(amount) || 0);
+  let rupees = Math.floor(abs + 1e-9);
+  let paise = Math.round((abs - rupees) * 100);
+  if (paise === 100) { rupees += 1; paise = 0; }
+  let out = "INR " + words(rupees);
+  if (paise) out += " and " + words(paise) + " Paise";
+  return out + " Only";
+}
+
+const blankInvoice = (order, parties = []) => {
+  const reg = (parties || []).find((p) => p.partyType === "Client" && p.name === order?.client);
+  return {
+    invoiceNo: "",
+    date: todayISO(),
+    buyer: { name: order?.client || "", address: reg?.address || "", gstin: reg?.gstin || "", state: "Tamil Nadu", stateCode: "33" },
+    sameAsBuyer: true,
+    consignee: { name: "", address: "", gstin: "", state: "", stateCode: "" },
+    buyerOrderNo: "",
+    buyerOrderDate: "",
+    eWayBillNo: "", deliveryNote: "", paymentTerms: "", referenceNo: "", otherReferences: "",
+    dispatchDocNo: "", deliveryNoteDate: "", dispatchedThrough: "", destination: "",
+    lrNo: "", vehicleNo: "", deliveryTerms: "",
+    items: [],
+    gstType: "cgst_sgst",
+    cgstRate: 9, sgstRate: 9, igstRate: 18,
+    declaration: "We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct.",
+  };
+};
+
+function invoiceTotals(inv) {
+  const r2 = (x) => Math.round((Number(x) || 0) * 100) / 100;
+  const items = (inv.items || []).map((it) => ({ ...it, amount: r2(Number(it.qty || 0) * Number(it.rate || 0)) }));
+  const taxable = r2(items.reduce((s, i) => s + i.amount, 0));
+  const type = inv.gstType || "cgst_sgst";
+  const rate = (k) => (type === "none" ? 0 : Number(inv[k] || 0));
+  const cr = type === "cgst_sgst" ? rate("cgstRate") : 0;
+  const sr = type === "cgst_sgst" ? rate("sgstRate") : 0;
+  const ir = type === "igst" ? rate("igstRate") : 0;
+  const cgst = r2((taxable * cr) / 100);
+  const sgst = r2((taxable * sr) / 100);
+  const igst = r2((taxable * ir) / 100);
+  const tax = r2(cgst + sgst + igst);
+  const qty = items.reduce((s, i) => s + Number(i.qty || 0), 0);
+  // HSN summary: one line per HSN/SAC
+  const map = new Map();
+  items.forEach((i) => {
+    const k = (i.hsn || "").trim() || "—";
+    const row = map.get(k) || { hsn: k, taxable: 0 };
+    row.taxable = r2(row.taxable + i.amount);
+    map.set(k, row);
+  });
+  const hsn = [...map.values()].map((h) => {
+    const c = r2((h.taxable * cr) / 100), s = r2((h.taxable * sr) / 100), g = r2((h.taxable * ir) / 100);
+    return { ...h, cgst: c, sgst: s, igst: g, tax: r2(c + s + g) };
+  });
+  return { items, taxable, type, cr, sr, ir, cgst, sgst, igst, tax, total: r2(taxable + tax), qty, hsn };
+}
+
+function InvoicePrintLayout({ order, inv, company, totals }) {
+  const t = totals;
+  const cons = inv.sameAsBuyer ? inv.buyer : inv.consignee;
+  const lines = [company?.address1 ?? company?.address ?? "", company?.address2 || "", company?.address3 || ""].filter((x) => String(x).trim());
+  const B = "1px solid #000";
+  const cell = { border: B, padding: "2px 4px", verticalAlign: "top" };
+  const num = { ...cell, textAlign: "right" };
+  const lbl = { fontSize: 8, color: "#333" };
+  const partyBox = (title, p, last) => (
+    <div style={{ padding: "3px 5px", borderBottom: last ? "none" : B, minHeight: 62 }}>
+      <div style={lbl}>{title}</div>
+      <div style={{ fontWeight: 700 }}>{p.name || "—"}</div>
+      <div style={{ whiteSpace: "pre-line" }}>{p.address}</div>
+      {p.gstin ? <div>GSTIN/UIN : {p.gstin}</div> : null}
+      {p.state ? <div>State Name : {p.state}{p.stateCode ? `, Code : ${p.stateCode}` : ""}</div> : null}
+    </div>
+  );
+  const ref = (a, av, b, bv) => (
+    <tr>
+      <td style={{ ...cell, width: "50%", borderTop: "none", borderLeft: "none" }}><div style={lbl}>{a}</div><div style={{ fontWeight: 600, minHeight: 12 }}>{av}</div></td>
+      <td style={{ ...cell, width: "50%", borderTop: "none", borderLeft: "none", borderRight: "none" }}><div style={lbl}>{b}</div><div style={{ fontWeight: 600, minHeight: 12 }}>{bv}</div></td>
+    </tr>
+  );
+  const taxRows = [];
+  if (t.type === "cgst_sgst") {
+    taxRows.push(["Output CGST", t.cr, t.cgst], ["Output SGST", t.sr, t.sgst]);
+  } else if (t.type === "igst") {
+    taxRows.push(["Output IGST", t.ir, t.igst]);
+  }
+  const showCS = t.type === "cgst_sgst";
+  const showI = t.type === "igst";
+  return (
+    <div style={{ fontFamily: "Arial, Helvetica, sans-serif", fontSize: 10, color: "#000", width: "100%" }}>
+      <div style={{ textAlign: "center", fontWeight: 700, fontSize: 15, marginBottom: 3 }}>Tax Invoice</div>
+      <div style={{ border: B }}>
+        <table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed" }}>
+          <tbody>
+            <tr>
+              <td style={{ width: "50%", verticalAlign: "top", padding: 0, borderRight: B }}>
+                <div style={{ padding: "3px 5px", borderBottom: B, minHeight: 66 }}>
+                  <div style={{ fontWeight: 700, fontSize: 12 }}>{company?.name || "Company"}</div>
+                  {lines.map((l, i) => <div key={i}>{l}</div>)}
+                  {company?.gstin ? <div>GSTIN/UIN : {company.gstin}</div> : null}
+                  {company?.state ? <div>State Name : {company.state}{company.stateCode ? `, Code : ${company.stateCode}` : ""}</div> : null}
+                  {company?.email ? <div>E-Mail : {company.email}</div> : null}
+                </div>
+                {partyBox("Consignee (Ship to)", cons, false)}
+                <div style={{ borderTop: B }}>{partyBox("Buyer (Bill to)", inv.buyer, true)}</div>
+              </td>
+              <td style={{ width: "50%", verticalAlign: "top", padding: 0 }}>
+                <table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed" }}>
+                  <tbody>
+                    {ref("Invoice No.", inv.invoiceNo, "Dated", formatDateDMY(inv.date))}
+                    {ref("Delivery Note", inv.deliveryNote, "Mode/Terms of Payment", inv.paymentTerms)}
+                    {ref("Reference No. & Date", inv.referenceNo, "Other References", inv.otherReferences)}
+                    {ref("Buyer's Order No.", inv.buyerOrderNo, "Dated", inv.buyerOrderDate ? formatDateDMY(inv.buyerOrderDate) : "")}
+                    {ref("Dispatch Doc No.", inv.dispatchDocNo, "Delivery Note Date", inv.deliveryNoteDate ? formatDateDMY(inv.deliveryNoteDate) : "")}
+                    {ref("Dispatched through", inv.dispatchedThrough, "Destination", inv.destination)}
+                    {ref("Bill of Lading/LR-RR No.", inv.lrNo, "Motor Vehicle No.", inv.vehicleNo)}
+                    {ref("e-Way Bill No.", inv.eWayBillNo, "Project ID", order?.name || "")}
+                    <tr>
+                      <td colSpan={2} style={{ ...cell, borderLeft: "none", borderRight: "none", borderBottom: "none", height: 40 }}>
+                        <div style={lbl}>Terms of Delivery</div>
+                        <div style={{ whiteSpace: "pre-line" }}>{inv.deliveryTerms}</div>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+
+        <table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed" }}>
+          <thead>
+            <tr style={{ textAlign: "center" }}>
+              <th style={{ ...cell, width: "5%", borderLeft: "none" }}>Sl No.</th>
+              <th style={{ ...cell, width: "41%" }}>Description of Goods</th>
+              <th style={{ ...cell, width: "11%" }}>HSN/SAC</th>
+              <th style={{ ...cell, width: "10%" }}>Quantity</th>
+              <th style={{ ...cell, width: "11%" }}>Rate</th>
+              <th style={{ ...cell, width: "6%" }}>per</th>
+              <th style={{ ...cell, width: "16%", borderRight: "none" }}>Amount</th>
+            </tr>
+          </thead>
+          <tbody>
+            {t.items.map((it, i) => (
+              <tr key={it.id || i}>
+                <td style={{ ...cell, textAlign: "center", borderLeft: "none", borderTop: "none", borderBottom: "none" }}>{i + 1}</td>
+                <td style={{ ...cell, fontWeight: 700, borderTop: "none", borderBottom: "none", whiteSpace: "pre-line" }}>{it.description}</td>
+                <td style={{ ...cell, textAlign: "center", borderTop: "none", borderBottom: "none" }}>{it.hsn}</td>
+                <td style={{ ...num, fontWeight: 700, borderTop: "none", borderBottom: "none" }}>{it.qty} {it.unit}</td>
+                <td style={{ ...num, borderTop: "none", borderBottom: "none" }}>{money2(it.rate)}</td>
+                <td style={{ ...cell, textAlign: "center", borderTop: "none", borderBottom: "none" }}>{it.unit}</td>
+                <td style={{ ...num, fontWeight: 700, borderTop: "none", borderBottom: "none", borderRight: "none" }}>{money2(it.amount)}</td>
+              </tr>
+            ))}
+            {taxRows.map(([name, rate, amt]) => (
+              <tr key={name}>
+                <td style={{ ...cell, borderLeft: "none", borderTop: "none", borderBottom: "none" }}></td>
+                <td style={{ ...cell, textAlign: "right", fontWeight: 700, fontStyle: "italic", borderTop: "none", borderBottom: "none" }}>{name}</td>
+                <td style={{ ...cell, borderTop: "none", borderBottom: "none" }}></td>
+                <td style={{ ...cell, borderTop: "none", borderBottom: "none" }}></td>
+                <td style={{ ...num, borderTop: "none", borderBottom: "none" }}>{rate}</td>
+                <td style={{ ...cell, textAlign: "center", borderTop: "none", borderBottom: "none" }}>%</td>
+                <td style={{ ...num, fontWeight: 700, borderTop: "none", borderBottom: "none", borderRight: "none" }}>{money2(amt)}</td>
+              </tr>
+            ))}
+            <tr style={{ height: Math.max(8, 70 - (t.items.length + taxRows.length) * 12) }}>
+              <td style={{ ...cell, borderLeft: "none", borderTop: "none", borderBottom: "none" }}></td>
+              <td style={{ ...cell, borderTop: "none", borderBottom: "none" }}></td>
+              <td style={{ ...cell, borderTop: "none", borderBottom: "none" }}></td>
+              <td style={{ ...cell, borderTop: "none", borderBottom: "none" }}></td>
+              <td style={{ ...cell, borderTop: "none", borderBottom: "none" }}></td>
+              <td style={{ ...cell, borderTop: "none", borderBottom: "none" }}></td>
+              <td style={{ ...cell, borderTop: "none", borderBottom: "none", borderRight: "none" }}></td>
+            </tr>
+            <tr style={{ fontWeight: 700 }}>
+              <td style={{ ...cell, borderLeft: "none" }}></td>
+              <td style={{ ...cell, textAlign: "right" }}>Total</td>
+              <td style={cell}></td>
+              <td style={num}>{t.qty}</td>
+              <td style={cell}></td>
+              <td style={cell}></td>
+              <td style={{ ...num, borderRight: "none", fontSize: 11 }}>₹ {money2(t.total)}</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <div style={{ padding: "3px 5px", borderTop: "none" }}>
+          <div style={lbl}>Amount Chargeable (in words)</div>
+          <div style={{ fontWeight: 700 }}>{inrWords(t.total)}</div>
+        </div>
+
+        <table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed" }}>
+          <thead>
+            <tr style={{ textAlign: "center" }}>
+              <th rowSpan={2} style={{ ...cell, borderLeft: "none", width: showCS ? "24%" : "36%" }}>HSN/SAC</th>
+              <th rowSpan={2} style={cell}>Taxable Value</th>
+              {showCS && <th colSpan={2} style={cell}>Central Tax</th>}
+              {showCS && <th colSpan={2} style={cell}>State Tax</th>}
+              {showI && <th colSpan={2} style={cell}>Integrated Tax</th>}
+              <th rowSpan={2} style={{ ...cell, borderRight: "none" }}>Total Tax Amount</th>
+            </tr>
+            <tr style={{ textAlign: "center" }}>
+              {showCS && <><th style={cell}>Rate</th><th style={cell}>Amount</th><th style={cell}>Rate</th><th style={cell}>Amount</th></>}
+              {showI && <><th style={cell}>Rate</th><th style={cell}>Amount</th></>}
+            </tr>
+          </thead>
+          <tbody>
+            {t.hsn.map((h) => (
+              <tr key={h.hsn}>
+                <td style={{ ...cell, borderLeft: "none" }}>{h.hsn}</td>
+                <td style={num}>{money2(h.taxable)}</td>
+                {showCS && <><td style={num}>{t.cr}%</td><td style={num}>{money2(h.cgst)}</td><td style={num}>{t.sr}%</td><td style={num}>{money2(h.sgst)}</td></>}
+                {showI && <><td style={num}>{t.ir}%</td><td style={num}>{money2(h.igst)}</td></>}
+                <td style={{ ...num, borderRight: "none" }}>{money2(h.tax)}</td>
+              </tr>
+            ))}
+            <tr style={{ fontWeight: 700 }}>
+              <td style={{ ...cell, borderLeft: "none", textAlign: "right" }}>Total</td>
+              <td style={num}>{money2(t.taxable)}</td>
+              {showCS && <><td style={cell}></td><td style={num}>{money2(t.cgst)}</td><td style={cell}></td><td style={num}>{money2(t.sgst)}</td></>}
+              {showI && <><td style={cell}></td><td style={num}>{money2(t.igst)}</td></>}
+              <td style={{ ...num, borderRight: "none" }}>{money2(t.tax)}</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <div style={{ padding: "3px 5px", borderBottom: B }}>
+          <span style={lbl}>Tax Amount (in words) : </span>
+          <span style={{ fontWeight: 700 }}>{inrWords(t.tax)}</span>
+        </div>
+
+        <table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed" }}>
+          <tbody>
+            <tr>
+              <td style={{ width: "50%", verticalAlign: "top", padding: "3px 5px", borderRight: B }}>
+                <div style={{ fontWeight: 700, textDecoration: "underline" }}>Declaration</div>
+                <div style={{ whiteSpace: "pre-line", minHeight: 40 }}>{inv.declaration}</div>
+              </td>
+              <td style={{ width: "50%", verticalAlign: "top", padding: "3px 5px" }}>
+                <div style={{ fontWeight: 700 }}>Company's Bank Details</div>
+                <div>Bank Name : <b>{company?.bankName || ""}</b></div>
+                <div>A/c No. : <b>{company?.bankAccount || ""}</b></div>
+                <div>Branch & IFS Code : <b>{company?.bankBranchIfsc || ""}</b></div>
+              </td>
+            </tr>
+            <tr>
+              <td style={{ borderTop: B, borderRight: B, padding: "3px 5px", height: 54, verticalAlign: "bottom" }}>
+                <div style={lbl}>Customer's Seal and Signature</div>
+              </td>
+              <td style={{ borderTop: B, padding: "3px 5px", textAlign: "right", verticalAlign: "top" }}>
+                <div style={{ fontWeight: 700 }}>for {company?.name || "Company"}</div>
+                <div style={{ height: 34 }}></div>
+                <div>Authorised Signatory</div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div style={{ textAlign: "center", fontSize: 9, marginTop: 4 }}>This is a Computer Generated Invoice</div>
+    </div>
+  );
+}
+
+function InvoiceSection({ order, updateOrder, company, partyRegistrations = [], cadParts = [], setPrintContent, setPrintTitle }) {
+  const clients = (partyRegistrations || []).filter((p) => p.partyType === "Client" && p.name);
+  const inv = { ...blankInvoice(order, partyRegistrations), ...(order.invoice || {}) };
+  inv.buyer = { ...blankInvoice(order, partyRegistrations).buyer, ...(order.invoice?.buyer || {}) };
+  inv.consignee = { ...blankInvoice(order).consignee, ...(order.invoice?.consignee || {}) };
+  const patch = (p) => updateOrder({ invoice: { ...(order.invoice || {}), ...p } });
+  const patchParty = (key, p) => patch({ [key]: { ...inv[key], ...p } });
+  const totals = invoiceTotals(inv);
+  const setItems = (items) => patch({ items });
+  const updItem = (id, p) => setItems(inv.items.map((i) => (i.id === id ? { ...i, ...p } : i)));
+  const addItem = (extra = {}) => setItems([...(inv.items || []), { id: uid(), description: "", hsn: "", qty: 1, unit: "Nos", rate: "", ...extra }]);
+  const small = `${inputCls} w-full mt-1`;
+  const dateField = (label, key) => (
+    <label className="text-xs text-neutral-500 block">{label}
+      <input type="date" className={small} value={inv[key] || ""} onChange={(e) => patch({ [key]: e.target.value })} />
+    </label>
+  );
+  const textField = (label, key, ph) => (
+    <label className="text-xs text-neutral-500 block">{label}
+      <input className={small} value={inv[key] || ""} placeholder={ph || ""} onChange={(e) => patch({ [key]: e.target.value })} />
+    </label>
+  );
+  const partyForm = (title, key, pickable) => {
+    const p = inv[key];
+    return (
+      <div className="border border-neutral-200 rounded-lg p-3 space-y-2">
+        <div className="text-xs font-semibold text-neutral-700">{title}</div>
+        {pickable && (
+          <select
+            className={`${inputCls} w-full`}
+            value=""
+            onChange={(e) => {
+              const r = clients.find((c) => c.name === e.target.value);
+              if (r) patchParty(key, { name: r.name, address: r.address || "", gstin: r.gstin || "" });
+            }}
+          >
+            <option value="">— pick from Client Registration —</option>
+            {clients.map((c) => <option key={c.id || c.name} value={c.name}>{c.name}</option>)}
+          </select>
+        )}
+        <input className={`${inputCls} w-full`} placeholder="Name" value={p.name} onChange={(e) => patchParty(key, { name: e.target.value })} />
+        <textarea className={`${inputCls} w-full`} rows={3} placeholder="Address" value={p.address} onChange={(e) => patchParty(key, { address: e.target.value })} />
+        <input className={`${inputCls} w-full`} placeholder="GSTIN/UIN" maxLength={15} value={p.gstin} onChange={(e) => patchParty(key, { gstin: formatGSTINStrict(e.target.value) })} />
+        <div className="grid grid-cols-3 gap-2">
+          <select className={`${inputCls} col-span-2`} value={p.state} onChange={(e) => patchParty(key, { state: e.target.value })}>
+            <option value="">— State —</option>
+            {INDIAN_STATES.map((s) => <option key={s} value={s}>{s}</option>)}
+          </select>
+          <input className={inputCls} placeholder="Code" maxLength={2} value={p.stateCode} onChange={(e) => patchParty(key, { stateCode: e.target.value.replace(/\D/g, "") })} />
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="bg-white border border-neutral-200 rounded-xl p-4 space-y-4">
+      <div className="flex justify-between items-center flex-wrap gap-2">
+        <div>
+          <div className="text-sm font-semibold text-neutral-700">Invoice</div>
+          <p className="text-[11px] text-neutral-400">Tax invoice for this project — prints on one A4 page.</p>
+        </div>
+        <button
+          onClick={() => {
+            setPrintTitle(`${order.name}-Invoice${inv.invoiceNo ? "-" + inv.invoiceNo.replace(/[^\w-]+/g, "_") : ""}`);
+            setPrintContent(<InvoicePrintLayout order={order} inv={inv} company={company} totals={totals} />);
+          }}
+          className="inline-flex items-center gap-1.5 bg-white border border-neutral-300 hover:border-red-400 text-sm font-semibold px-4 py-2 rounded-lg transition"
+        >
+          <Printer size={16} /> Download Invoice PDF
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        {textField("Invoice No.", "invoiceNo", `e.g. INV/${order.name || "001"}`)}
+        {dateField("Invoice Date", "date")}
+        {textField("e-Way Bill No.", "eWayBillNo")}
+        {textField("Buyer's Order No.", "buyerOrderNo")}
+        {dateField("Buyer's Order Date", "buyerOrderDate")}
+        {textField("Mode/Terms of Payment", "paymentTerms", "e.g. 30 days")}
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        {partyForm("Buyer (Bill to)", "buyer", true)}
+        <div className="space-y-2">
+          <label className="flex items-center gap-2 text-xs text-neutral-600">
+            <input type="checkbox" checked={!!inv.sameAsBuyer} onChange={(e) => patch({ sameAsBuyer: e.target.checked })} />
+            Ship to (Consignee) is the same as Buyer
+          </label>
+          {!inv.sameAsBuyer && partyForm("Consignee (Ship to)", "consignee", true)}
+        </div>
+      </div>
+
+      <details className="border border-neutral-200 rounded-lg p-3">
+        <summary className="text-xs font-semibold text-neutral-700 cursor-pointer">Dispatch details (optional)</summary>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-3">
+          {textField("Delivery Note", "deliveryNote")}
+          {dateField("Delivery Note Date", "deliveryNoteDate")}
+          {textField("Reference No. & Date", "referenceNo")}
+          {textField("Other References", "otherReferences")}
+          {textField("Dispatch Doc No.", "dispatchDocNo")}
+          {textField("Dispatched through", "dispatchedThrough")}
+          {textField("Destination", "destination")}
+          {textField("Bill of Lading/LR-RR No.", "lrNo")}
+          {textField("Motor Vehicle No.", "vehicleNo")}
+          <label className="text-xs text-neutral-500 block md:col-span-3">Terms of Delivery
+            <textarea className={small} rows={2} value={inv.deliveryTerms || ""} onChange={(e) => patch({ deliveryTerms: e.target.value })} />
+          </label>
+        </div>
+      </details>
+
+      <div>
+        <div className="flex justify-between items-center mb-1.5 flex-wrap gap-2">
+          <div className="text-xs font-semibold text-neutral-700">Items</div>
+          <div className="flex gap-2 text-xs">
+            <button className="text-red-600 hover:underline" onClick={() => addItem({ description: order.projectName || order.name, rate: order.value || "" })}>Fill from project</button>
+            {cadParts.length > 0 && (
+              <button className="text-red-600 hover:underline" onClick={() => setItems([...(inv.items || []), ...cadParts.filter((p) => p.partId).map((p) => ({ id: uid(), description: p.partId, hsn: "", qty: 1, unit: "Nos", rate: "" }))])}>Fill from CAD parts</button>
+            )}
+            <button className="text-red-600 hover:underline" onClick={() => addItem()}>+ Add item</button>
+          </div>
+        </div>
+        {(inv.items || []).length === 0 ? (
+          <p className="text-[11px] text-neutral-400">No items yet — use “Fill from project” or “+ Add item”.</p>
+        ) : (
+          <div className="border border-neutral-200 rounded-lg overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="bg-neutral-50 text-neutral-500">
+                <tr>
+                  <th className="px-2 py-1.5 text-left">Description of Goods</th>
+                  <th className="px-2 py-1.5 text-left w-24">HSN/SAC</th>
+                  <th className="px-2 py-1.5 text-right w-20">Qty</th>
+                  <th className="px-2 py-1.5 text-left w-16">Unit</th>
+                  <th className="px-2 py-1.5 text-right w-28">Rate (₹)</th>
+                  <th className="px-2 py-1.5 text-right w-28">Amount</th>
+                  <th className="w-8"></th>
+                </tr>
+              </thead>
+              <tbody>
+                {totals.items.map((it) => (
+                  <tr key={it.id} className="border-t border-neutral-100">
+                    <td className="px-1.5 py-1"><input className={`${inputCls} w-full px-2`} value={it.description} onChange={(e) => updItem(it.id, { description: e.target.value })} /></td>
+                    <td className="px-1.5 py-1"><input className={`${inputCls} w-full px-2`} value={it.hsn || ""} onChange={(e) => updItem(it.id, { hsn: e.target.value })} /></td>
+                    <td className="px-1.5 py-1"><input type="number" className={`${inputCls} w-full px-2 text-right`} value={it.qty} onChange={(e) => updItem(it.id, { qty: e.target.value })} /></td>
+                    <td className="px-1.5 py-1"><input className={`${inputCls} w-full px-2`} value={it.unit || ""} onChange={(e) => updItem(it.id, { unit: e.target.value })} /></td>
+                    <td className="px-1.5 py-1"><input type="number" className={`${inputCls} w-full px-2 text-right`} value={it.rate} onChange={(e) => updItem(it.id, { rate: e.target.value })} /></td>
+                    <td className="px-2 py-1 text-right font-medium">{money2(it.amount)}</td>
+                    <td className="px-1"><button className="text-neutral-400 hover:text-red-600" onClick={() => setItems(inv.items.filter((x) => x.id !== it.id))}><Trash2 size={13} /></button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="space-y-2">
+          <label className="text-xs text-neutral-500 block">GST type
+            <select className={small} value={inv.gstType} onChange={(e) => patch({ gstType: e.target.value })}>
+              <option value="cgst_sgst">CGST + SGST</option>
+              <option value="igst">IGST</option>
+              <option value="none">No GST</option>
+            </select>
+          </label>
+          {inv.gstType === "cgst_sgst" && (
+            <div className="grid grid-cols-2 gap-2">
+              <label className="text-xs text-neutral-500 block">CGST %<input type="number" className={small} value={inv.cgstRate} onChange={(e) => patch({ cgstRate: e.target.value })} /></label>
+              <label className="text-xs text-neutral-500 block">SGST %<input type="number" className={small} value={inv.sgstRate} onChange={(e) => patch({ sgstRate: e.target.value })} /></label>
+            </div>
+          )}
+          {inv.gstType === "igst" && (
+            <label className="text-xs text-neutral-500 block">IGST %<input type="number" className={small} value={inv.igstRate} onChange={(e) => patch({ igstRate: e.target.value })} /></label>
+          )}
+          <label className="text-xs text-neutral-500 block">Declaration
+            <textarea className={small} rows={3} value={inv.declaration} onChange={(e) => patch({ declaration: e.target.value })} />
+          </label>
+        </div>
+        <div className="bg-neutral-50 border border-neutral-200 rounded-lg p-3 text-xs space-y-1 self-start">
+          <div className="flex justify-between"><span className="text-neutral-500">Taxable value</span><span>{money2(totals.taxable)}</span></div>
+          {totals.type === "cgst_sgst" && <div className="flex justify-between"><span className="text-neutral-500">CGST {totals.cr}%</span><span>{money2(totals.cgst)}</span></div>}
+          {totals.type === "cgst_sgst" && <div className="flex justify-between"><span className="text-neutral-500">SGST {totals.sr}%</span><span>{money2(totals.sgst)}</span></div>}
+          {totals.type === "igst" && <div className="flex justify-between"><span className="text-neutral-500">IGST {totals.ir}%</span><span>{money2(totals.igst)}</span></div>}
+          <div className="flex justify-between font-bold text-sm border-t border-neutral-200 pt-1"><span>Invoice total</span><span>₹ {money2(totals.total)}</span></div>
+          <div className="text-[11px] text-neutral-500 pt-1">{inrWords(totals.total)}</div>
+        </div>
+      </div>
+      <p className="text-[11px] text-neutral-400">Bank details, State name &amp; code are taken from Company details in Delivery Documents.</p>
+    </div>
+  );
+}
+
+function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, employees, machines = [], timelineTags = [], setTimelineTags = () => {}, materialRequests = [], setMaterialRequests = () => {}, setPrintContent, setPrintTitle, company, partyRegistrations = [] }) {
   const [selectedId, setSelectedId] = useState(orders[0]?.id || null);
   const selected = orders.find((o) => o.id === selectedId) || null;
 
@@ -6410,6 +6889,9 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
         )}
         <p className="text-[11px] text-neutral-400 mt-1.5">Cost is entered manually per employee for this project — enter whatever portion of their pay applies here.</p>
       </div>
+
+      {/* ---- Invoice ---- */}
+      <InvoiceSection order={selected} updateOrder={updateOrder} company={company} partyRegistrations={partyRegistrations} cadParts={cadParts} setPrintContent={setPrintContent} setPrintTitle={setPrintTitle} />
 
     </div>
   );
@@ -7057,6 +7539,23 @@ function DeliveryDocsTab({ docs, setDocs, company, setCompany, orders, partyRegi
               </Field>
             </div>
           ))}
+          <Field label="State name">
+            <input className={inputCls} value={company.state || ""} placeholder="Tamil Nadu" onChange={(e) => setCompany({ ...company, state: e.target.value })} />
+          </Field>
+          <Field label="State code">
+            <input className={inputCls} value={company.stateCode || ""} maxLength={2} placeholder="33" onChange={(e) => setCompany({ ...company, stateCode: e.target.value.replace(/\D/g, "") })} />
+          </Field>
+          <Field label="Bank name">
+            <input className={inputCls} value={company.bankName || ""} onChange={(e) => setCompany({ ...company, bankName: e.target.value })} />
+          </Field>
+          <Field label="A/c No.">
+            <input className={inputCls} value={company.bankAccount || ""} onChange={(e) => setCompany({ ...company, bankAccount: e.target.value })} />
+          </Field>
+          <div className="col-span-2">
+            <Field label="Branch & IFS Code">
+              <input className={inputCls} value={company.bankBranchIfsc || ""} placeholder="e.g. Poonamallee & SBIN0001234" onChange={(e) => setCompany({ ...company, bankBranchIfsc: e.target.value })} />
+            </Field>
+          </div>
           <Field label="Phone">
             <input className={inputCls} value={company.phone || ""} onChange={(e) => setCompany({ ...company, phone: e.target.value })} />
           </Field>
