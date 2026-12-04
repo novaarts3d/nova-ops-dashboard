@@ -265,11 +265,11 @@ function PartyPicker({ label, value, onChange, records, onPick, placeholder }) {
   );
 }
 
-function Modal({ title, onClose, children, wide }) {
+function Modal({ title, onClose, children, wide, xl }) {
   return (
     <div className="fixed inset-0 bg-black/40 z-50 overflow-y-auto p-4">
       <div className="min-h-full flex items-start justify-center py-8">
-        <div className={`bg-white rounded-2xl shadow-xl w-full ${wide ? "max-w-3xl" : "max-w-lg"}`}>
+        <div className={`bg-white rounded-2xl shadow-xl w-full ${xl ? "max-w-5xl" : wide ? "max-w-3xl" : "max-w-lg"}`}>
           <div className="flex items-center justify-between px-5 py-4 border-b border-neutral-200 sticky top-0 bg-white rounded-t-2xl z-10">
             <h3 className="font-bold text-lg text-neutral-900">{title}</h3>
             <button
@@ -6248,6 +6248,7 @@ function InvoiceSection({ order, updateOrder, company, partyRegistrations = [], 
 
 function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, employees, machines = [], timelineTags = [], setTimelineTags = () => {}, materialRequests = [], setMaterialRequests = () => {}, setPrintContent, setPrintTitle, company, partyRegistrations = [] }) {
   const [selectedId, setSelectedId] = useState(orders[0]?.id || null);
+  const [invoiceOpen, setInvoiceOpen] = useState(false);
   const selected = orders.find((o) => o.id === selectedId) || null;
 
   const updateOrder = (patch) => {
@@ -6414,6 +6415,12 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
       <div className="flex justify-between items-center flex-wrap gap-3">
         <h2 className="font-bold text-lg text-neutral-900">Project Track Sheet</h2>
         <div className="flex items-center gap-2">
+          <button
+            onClick={() => setInvoiceOpen(true)}
+            className="inline-flex items-center gap-1.5 bg-red-600 hover:bg-red-700 text-white text-sm font-semibold px-4 py-2 rounded-lg transition"
+          >
+            <FileText size={16} /> Generate Invoice
+          </button>
           <button
             onClick={() => {
               setPrintTitle(`${selected.name}-Track-Sheet`);
@@ -6890,8 +6897,12 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
         <p className="text-[11px] text-neutral-400 mt-1.5">Cost is entered manually per employee for this project — enter whatever portion of their pay applies here.</p>
       </div>
 
-      {/* ---- Invoice ---- */}
-      <InvoiceSection order={selected} updateOrder={updateOrder} company={company} partyRegistrations={partyRegistrations} cadParts={cadParts} setPrintContent={setPrintContent} setPrintTitle={setPrintTitle} />
+      {/* ---- Invoice (opens in a window to keep this page short) ---- */}
+      {invoiceOpen && (
+        <Modal title={`Tax Invoice — ${selected.name}`} onClose={() => setInvoiceOpen(false)} xl>
+          <InvoiceSection order={selected} updateOrder={updateOrder} company={company} partyRegistrations={partyRegistrations} cadParts={cadParts} setPrintContent={setPrintContent} setPrintTitle={setPrintTitle} />
+        </Modal>
+      )}
 
     </div>
   );
