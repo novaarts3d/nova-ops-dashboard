@@ -2219,6 +2219,7 @@ export default function NovaOps() {
   }, [inventoryMasters, loading]);
 
   const tabs = ALL_TABS;
+  const openPurchaseRequests = materialRequests.filter((r) => r.status === "Pending").length; // shown as a badge on the Inventory tab
 
   // Admins see every tab plus the admin-only Access Control panel; everyone
   // else sees only whatever's in their allowed_tabs list.
@@ -2311,6 +2312,11 @@ export default function NovaOps() {
                   }`}
                 >
                   <Icon size={16} /> {t.label}
+                  {t.id === "inventory" && openPurchaseRequests > 0 && (
+                    <span title="Purchase requests waiting for Inventory" className={`ml-auto text-[11px] font-bold rounded-full px-1.5 min-w-[18px] text-center ${active ? "bg-white text-red-600" : "bg-red-600 text-white"}`}>
+                      {openPurchaseRequests}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -2445,6 +2451,8 @@ export default function NovaOps() {
             machines={quotationMachines}
             timelineTags={timelineTags}
             setTimelineTags={setTimelineTags}
+            materialRequests={materialRequests}
+            setMaterialRequests={setMaterialRequests}
             setPrintContent={setPrintContent}
             setPrintTitle={setPrintTitle}
             company={company}
@@ -3007,13 +3015,16 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
   // Pending Material Requests from Project Track Sheet: pre-fill the Add Item
   // form with what's being requested, so the Purchase Manager just fills in
   // cost/category rather than retyping the material name from scratch.
-  const pendingRequests = materialRequests.filter((r) => r.status === "Pending");
+  const pendingRequests = materialRequests.filter((r) => r.status === "Pending" || r.status === "Ordered");
   const fulfillRequest = (request) => {
-    setForm({ ...BLANK_ITEM, name: request.itemName, unit: request.unit || "pcs", quantity: request.qty });
+    setForm({ ...BLANK_ITEM, name: request.itemName, unit: request.unit || "pcs", quantity: request.qty, projectId: request.orderName || "" });
     setEditingId(null);
     setActiveId(uid());
     setFulfillingRequestId(request.id);
     setOpen(true);
+  };
+  const markRequestOrdered = (id) => {
+    setMaterialRequests((prev) => prev.map((r) => (r.id === id ? { ...r, status: "Ordered", orderedDate: todayISO() } : r)));
   };
   const dismissRequest = (id) => {
     setMaterialRequests((prev) => prev.filter((r) => r.id !== id));
@@ -3239,23 +3250,34 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
 
       {pendingRequests.length > 0 && (
         <div className="bg-amber-50 border border-amber-200 rounded-xl p-4">
-          <div className="flex items-center gap-2 text-amber-700 font-semibold text-sm mb-2">
-            <AlertTriangle size={16} /> Material requests from projects ({pendingRequests.length})
+          <div className="flex items-center gap-2 text-amber-700 font-semibold text-sm mb-1">
+            <AlertTriangle size={16} /> Purchase requests from projects ({pendingRequests.length})
           </div>
+          <p className="text-[11px] text-amber-700/80 mb-2">Mark a request Ordered once the purchase is placed, then use Add to Inventory when the material arrives — the project is linked automatically.</p>
           <div className="space-y-1.5">
             {pendingRequests.map((r) => (
-              <div key={r.id} className="flex items-center justify-between bg-white border border-amber-100 rounded-lg px-3 py-2 text-sm">
+              <div key={r.id} className="flex items-center justify-between gap-3 flex-wrap bg-white border border-amber-100 rounded-lg px-3 py-2 text-sm">
                 <div>
                   <span className="font-semibold text-neutral-800">{r.itemName}</span>
                   <span className="text-neutral-400"> · {r.qty}{r.unit ? ` ${r.unit}` : ""} needed</span>
                   <span className="text-neutral-400"> · for {r.orderName}</span>
+                  {r.type && <span className="ml-2 text-[10px] font-semibold bg-neutral-100 text-neutral-600 rounded-full px-2 py-0.5">{r.type}</span>}
+                  {r.priority === "Urgent" && <span className="ml-1 text-[10px] font-bold text-red-600">URGENT</span>}
+                  {r.status === "Ordered" && <span className="ml-1 text-[10px] font-semibold bg-sky-100 text-sky-700 rounded-full px-2 py-0.5">Ordered{r.orderedDate ? ` ${formatDateDMY(r.orderedDate)}` : ""}</span>}
+                  {r.neededBy && <span className="text-neutral-400"> · needed by {formatDateDMY(r.neededBy)}</span>}
+                  {r.requestedBy && <span className="text-neutral-400"> · requested by {r.requestedBy}</span>}
                   {r.note && <span className="text-neutral-400"> · "{r.note}"</span>}
                 </div>
                 <div className="flex items-center gap-3 shrink-0">
+                  {r.status === "Pending" && (
+                    <button onClick={() => markRequestOrdered(r.id)} className="text-xs font-semibold text-sky-700 hover:text-sky-800">
+                      Mark Ordered
+                    </button>
+                  )}
                   <button onClick={() => fulfillRequest(r)} className="text-xs font-semibold text-red-600 hover:text-red-700">
                     Add to Inventory
                   </button>
-                  <button onClick={() => dismissRequest(r.id)} className="text-neutral-300 hover:text-red-600">
+                  <button onClick={() => dismissRequest(r.id)} className="text-neutral-300 hover:text-red-600" title="Dismiss request">
                     <X size={14} />
                   </button>
                 </div>
@@ -5428,7 +5450,7 @@ function FinanceTab({ entries, setEntries, type, assets, setAssets, company, set
 
 // ---------- ORDERS / PROJECTS ----------
 function OrdersTab({ orders, setOrders, company, partyRegistrations, setPrintContent, setPrintTitle }) {
-  const blank = { name: "", client: "", status: "In progress", startDate: todayISO(), deadline: "", value: "" };
+  const blank = { name: "", projectName: "", client: "", status: "In progress", startDate: todayISO(), deadline: "", value: "" };
   const clientRecords = partyRegistrations.filter((r) => r.partyType === "Client");
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
@@ -5469,6 +5491,7 @@ function OrdersTab({ orders, setOrders, company, partyRegistrations, setPrintCon
     ? orders.filter(
         (o) =>
           (o.name || "").toLowerCase().includes(q) ||
+          (o.projectName || "").toLowerCase().includes(q) ||
           (o.client || "").toLowerCase().includes(q)
       )
     : orders;
@@ -5508,6 +5531,7 @@ function OrdersTab({ orders, setOrders, company, partyRegistrations, setPrintCon
         emptyMsg={q ? `No orders/projects match "${query}".` : "No orders or projects tracked yet."}
         columns={[
           { key: "name", label: "Order / Project ID" },
+          { key: "projectName", label: "Project Name" },
           { key: "client", label: "Client" },
           { key: "status", label: "Status", render: (r) => <Pill tone={statusTone[r.status] || "gray"}>{r.status}</Pill> },
           { key: "startDate", label: "Start" },
@@ -5529,6 +5553,14 @@ function OrdersTab({ orders, setOrders, company, partyRegistrations, setPrintCon
                 placeholder="e.g. NOVA-ORD-001"
               />
               {idError && <span className="text-xs text-red-600">{idError}</span>}
+            </Field>
+            <Field label="Project Name">
+              <input
+                className={inputCls}
+                value={form.projectName || ""}
+                onChange={(e) => setForm({ ...form, projectName: e.target.value })}
+                placeholder="e.g. Door trim moulds"
+              />
             </Field>
             <PartyPicker
               key={editingId || activeId}
@@ -5556,7 +5588,7 @@ function OrdersTab({ orders, setOrders, company, partyRegistrations, setPrintCon
               <input type="date" className={inputCls} value={form.deadline} onChange={(e) => setForm({ ...form, deadline: e.target.value })} />
             </Field>
           </div>
-          {activeId && <AttachmentsField recordId={activeId} label="Purchase order / related files" />}
+          {activeId && <AttachmentsField recordId={activeId} label="Quotation Files" />}
           <div className="mt-4 flex justify-end">
             <AddButton onClick={save} text={editingId ? "Update order" : "Save order"} />
           </div>
@@ -5748,7 +5780,7 @@ function StageParts({ parts, stage = {}, onChange }) {
   );
 }
 
-function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, employees, machines = [], timelineTags = [], setTimelineTags = () => {}, setPrintContent, setPrintTitle, company }) {
+function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, employees, machines = [], timelineTags = [], setTimelineTags = () => {}, materialRequests = [], setMaterialRequests = () => {}, setPrintContent, setPrintTitle, company }) {
   const [selectedId, setSelectedId] = useState(orders[0]?.id || null);
   const selected = orders.find((o) => o.id === selectedId) || null;
 
@@ -5765,6 +5797,38 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
   const cadTotal = cadParts.reduce((sum, x) => sum + Number(x.cost || 0), 0);
   const machineTotal = machineRows.reduce((sum, x) => sum + Number(x.cost || 0), 0);
   const [machPick, setMachPick] = useState({ machineId: "", hours: "", rate: "" });
+
+  // ----- Purchase requests to Inventory (low stock / new purchase for this project) -----
+  const BLANK_REQ = { type: "Low stock", name: "", qty: "", unit: "", priority: "Normal", neededBy: "", note: "" };
+  const [reqForm, setReqForm] = useState(BLANK_REQ);
+  const reqLots = inventory.filter((i) => (i.name || "").trim().toLowerCase() === reqForm.name.trim().toLowerCase() && reqForm.name.trim());
+  const reqStock = reqLots.reduce((sum, i) => sum + Number(i.quantity || 0), 0);
+  const reqReorder = reqLots.reduce((m, i) => Math.max(m, Number(i.reorderLevel || 0)), 0);
+  const reqLow = reqLots.length > 0 && (reqStock <= 0 || (reqReorder > 0 && reqStock <= reqReorder));
+  const projectRequests = (materialRequests || []).filter((r) => r.orderId === selectedId).sort((a, b) => String(b.requestedDate || "").localeCompare(String(a.requestedDate || "")));
+  const raiseRequest = () => {
+    if (!reqForm.name.trim() || !(Number(reqForm.qty) > 0)) return;
+    const owner = employees.find((e) => e.id === (flow.materials || {}).ownerId);
+    setMaterialRequests((prev) => [
+      ...prev,
+      {
+        id: uid(),
+        orderId: selected.id,
+        orderName: selected.name,
+        itemName: reqForm.name.trim(),
+        qty: reqForm.qty,
+        unit: reqForm.unit || reqLots[0]?.unit || "",
+        type: reqForm.type,
+        priority: reqForm.priority,
+        neededBy: reqForm.neededBy,
+        note: reqForm.note.trim(),
+        requestedBy: owner ? owner.name : "",
+        status: "Pending",
+        requestedDate: todayISO(),
+      },
+    ]);
+    setReqForm(BLANK_REQ);
+  };
 
   const [prodForm, setProdForm] = useState({ itemId: "", qty: "" });
   const [empForm, setEmpForm] = useState({ employeeId: "", hours: "", shiftType: "GS", cost: "", date: todayISO() });
@@ -5916,7 +5980,7 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
       </div>
 
       {/* 1 — Project ID (project list comes from Orders / Projects) */}
-      <FlowCard number="1" title="Project ID" subtitle="Pick the project from Orders / Projects.">
+      <FlowCard number="1" title="Project ID" subtitle="Pick the project from Orders / Projects — Project Name and Client fill in automatically.">
         <label className="text-xs text-neutral-500 block">Project ID
           <select className={`${inputCls} w-full mt-1`} value={selectedId || ""} onChange={(e) => setSelectedId(e.target.value)}>
             {orders.map((o) => (
@@ -5924,7 +5988,14 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
             ))}
           </select>
         </label>
-        {selected.client && <p className="text-xs text-neutral-500 -mt-2">Client: <span className="font-semibold text-neutral-700">{selected.client}</span></p>}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <label className="text-xs text-neutral-500 block">Project Name
+            <div className={`${inputCls} w-full mt-1 bg-neutral-50 text-neutral-800`}>{selected.projectName || <span className="text-neutral-400">— not set in Orders / Projects —</span>}</div>
+          </label>
+          <label className="text-xs text-neutral-500 block">Client
+            <div className={`${inputCls} w-full mt-1 bg-neutral-50 text-neutral-800`}>{selected.client || <span className="text-neutral-400">—</span>}</div>
+          </label>
+        </div>
       </FlowCard>
 
       <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
@@ -6116,6 +6187,97 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
         )}
       </div>
 
+
+        {/* Purchase requests to Inventory */}
+        <div className="bg-white border border-neutral-200 rounded-xl p-4 space-y-3">
+          <div>
+            <div className="text-sm font-semibold text-neutral-700">Purchase request to Inventory</div>
+            <div className="text-[11px] text-neutral-400">Stock running low, or a new purchase is needed for this project? Raise it here — the Inventory incharge sees it in the Inventory tab (red count on the tab) and tracks it through to purchase.</div>
+          </div>
+          <div className="grid grid-cols-12 gap-2 items-end">
+            <label className="col-span-12 md:col-span-3 text-[11px] text-neutral-500">Reason
+              <select className={`${inputCls} w-full`} value={reqForm.type} onChange={(e) => setReqForm({ ...reqForm, type: e.target.value })}>
+                <option>Low stock</option>
+                <option>New purchase</option>
+              </select>
+            </label>
+            <label className="col-span-12 md:col-span-5 text-[11px] text-neutral-500">Material
+              <input className={`${inputCls} w-full`} list="req-materials" placeholder="Pick from Inventory or type a new material" value={reqForm.name} onChange={(e) => setReqForm({ ...reqForm, name: e.target.value })} />
+              <datalist id="req-materials">
+                {[...new Set(inventory.map((i) => i.name).filter(Boolean))].map((n) => (<option key={n} value={n} />))}
+              </datalist>
+            </label>
+            <label className="col-span-6 md:col-span-2 text-[11px] text-neutral-500">Qty needed
+              <input className={`${inputCls} w-full`} type="number" min="0" value={reqForm.qty} onChange={(e) => setReqForm({ ...reqForm, qty: e.target.value })} />
+            </label>
+            <label className="col-span-6 md:col-span-2 text-[11px] text-neutral-500">Unit
+              <input className={`${inputCls} w-full`} placeholder={reqLots[0]?.unit || "e.g. Kgs"} value={reqForm.unit} onChange={(e) => setReqForm({ ...reqForm, unit: e.target.value })} />
+            </label>
+            <label className="col-span-6 md:col-span-3 text-[11px] text-neutral-500">Priority
+              <select className={`${inputCls} w-full`} value={reqForm.priority} onChange={(e) => setReqForm({ ...reqForm, priority: e.target.value })}>
+                <option>Normal</option>
+                <option>Urgent</option>
+              </select>
+            </label>
+            <label className="col-span-6 md:col-span-3 text-[11px] text-neutral-500">Needed by
+              <input type="date" className={`${inputCls} w-full`} value={reqForm.neededBy} onChange={(e) => setReqForm({ ...reqForm, neededBy: e.target.value })} />
+            </label>
+            <label className="col-span-12 md:col-span-6 text-[11px] text-neutral-500">Note for Inventory
+              <input className={`${inputCls} w-full`} placeholder="Optional — grade, brand, vendor preference…" value={reqForm.note} onChange={(e) => setReqForm({ ...reqForm, note: e.target.value })} />
+            </label>
+          </div>
+          {reqLots.length > 0 && (
+            <p className={`text-[11px] font-semibold ${reqLow ? "text-red-600" : "text-neutral-500"}`}>
+              Current stock of {reqForm.name.trim()}: {roundQty(reqStock)} {reqLots[0].unit || ""}{reqLow ? " — LOW" : ""}{reqReorder > 0 ? ` (reorder level ${reqReorder})` : ""}
+            </p>
+          )}
+          <div className="flex justify-end">
+            <button onClick={raiseRequest} disabled={!reqForm.name.trim() || !(Number(reqForm.qty) > 0)}
+              className="inline-flex items-center gap-1.5 bg-red-600 hover:bg-red-700 disabled:bg-neutral-300 text-white text-xs font-semibold px-3 py-2 rounded-lg">
+              <Plus size={14} /> Send request to Inventory
+            </button>
+          </div>
+
+          {projectRequests.length > 0 && (
+            <div className="border border-neutral-200 rounded-lg overflow-hidden">
+              <table className="w-full text-xs">
+                <thead className="bg-neutral-50 text-neutral-500">
+                  <tr>
+                    <th className="text-left px-3 py-2">Material</th>
+                    <th className="text-right px-3 py-2">Qty</th>
+                    <th className="text-left px-3 py-2">Reason</th>
+                    <th className="text-left px-3 py-2">Needed by</th>
+                    <th className="text-left px-3 py-2">Requested</th>
+                    <th className="text-left px-3 py-2">Status</th>
+                    <th className="px-3 py-2"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {projectRequests.map((r) => (
+                    <tr key={r.id} className="border-t border-neutral-100">
+                      <td className="px-3 py-1.5">{r.itemName}{r.priority === "Urgent" && <span className="ml-1 text-[10px] font-bold text-red-600">URGENT</span>}{r.note ? <div className="text-[10px] text-neutral-400">{r.note}</div> : null}</td>
+                      <td className="px-3 py-1.5 text-right">{r.qty}{r.unit ? ` ${r.unit}` : ""}</td>
+                      <td className="px-3 py-1.5">{r.type || "—"}</td>
+                      <td className="px-3 py-1.5">{r.neededBy ? formatDateDMY(r.neededBy) : "—"}</td>
+                      <td className="px-3 py-1.5">{r.requestedDate ? formatDateDMY(r.requestedDate) : "—"}{r.requestedBy ? <div className="text-[10px] text-neutral-400">by {r.requestedBy}</div> : null}</td>
+                      <td className="px-3 py-1.5">
+                        <span className={`inline-block px-2 py-0.5 rounded-full font-semibold ${r.status === "Purchased" ? "bg-emerald-100 text-emerald-700" : r.status === "Ordered" ? "bg-sky-100 text-sky-700" : "bg-amber-100 text-amber-700"}`}>
+                          {r.status === "Purchased" ? "Purchased — in stock" : r.status === "Ordered" ? "Ordered" : "Waiting for Inventory"}
+                        </span>
+                        {r.status === "Ordered" && r.orderedDate && <div className="text-[10px] text-neutral-400">on {formatDateDMY(r.orderedDate)}</div>}
+                      </td>
+                      <td className="px-3 py-1.5 text-right">
+                        {r.status === "Pending" && (
+                          <button onClick={() => { if (window.confirm("Cancel this purchase request?")) setMaterialRequests((prev) => prev.filter((x) => x.id !== r.id)); }} className="text-neutral-400 hover:text-red-600" title="Cancel request"><Trash2 size={13} /></button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
         <StageApproval stage={stageOf("materials")} employees={employees} onChange={(patch) => updateStage("materials", patch)} />
       </FlowCard>
 
@@ -6274,7 +6436,9 @@ function ProjectTrackSheetPrintLayout({ order, productAllocations, employeeEntri
       <h1 style={{ fontSize: 20, marginBottom: 2 }}>{company?.name || "Company"}</h1>
       <p style={{ fontSize: 12, color: "#666", marginTop: 0 }}>{company?.address}</p>
       <h2 style={{ fontSize: 16, marginTop: 20 }}>Project Track Sheet — {order.name}</h2>
-      <p style={{ fontSize: 12, color: "#666" }}>{order.client ? `Client: ${order.client}` : ""}</p>
+      <p style={{ fontSize: 12, color: "#666" }}>
+        {order.projectName ? `Project Name: ${order.projectName}` : ""}{order.projectName && order.client ? "  ·  " : ""}{order.client ? `Client: ${order.client}` : ""}
+      </p>
 
       <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, marginTop: 16 }}>
         <tbody>
