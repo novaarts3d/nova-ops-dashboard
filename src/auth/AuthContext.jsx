@@ -17,23 +17,39 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, s) => setSession(s));
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, s) => {
+      // Supabase re-fires this event (SIGNED_IN / TOKEN_REFRESHED) every time the
+      // browser tab regains focus. Keep the existing session object when it is the
+      // same user so the app doesn't re-render / reload for nothing.
+      setSession((prev) => {
+        if (prev && s && prev.user?.id === s.user?.id) {
+          return prev.access_token === s.access_token ? prev : s;
+        }
+        return s;
+      });
+    });
     return () => sub.subscription.unsubscribe();
   }, []);
 
+  // Depend on the user's email only — not the whole session object — so a token
+  // refresh doesn't re-fetch permissions or flash the loading screen.
+  const email = session?.user?.email || null;
+
   useEffect(() => {
-    if (!session) {
+    if (!email) {
       setPermissions(null);
       return;
     }
+    let cancelled = false;
     setPermLoading(true);
     setPermError("");
     supabase
       .from("user_permissions")
       .select("*")
-      .eq("email", session.user.email)
+      .eq("email", email)
       .maybeSingle()
       .then(({ data, error }) => {
+        if (cancelled) return;
         if (error) {
           setPermError(error.message);
         } else if (!data) {
@@ -48,7 +64,8 @@ export function AuthProvider({ children }) {
         }
         setPermLoading(false);
       });
-  }, [session]);
+    return () => { cancelled = true; };
+  }, [email]);
 
   const signOut = () => supabase.auth.signOut();
 
