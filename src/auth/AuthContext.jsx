@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 import { supabase } from "../supabaseClient.js";
 
 const AuthContext = createContext(null);
@@ -14,6 +14,8 @@ export function AuthProvider({ children }) {
   const [permissions, setPermissions] = useState(null);
   const [permLoading, setPermLoading] = useState(false);
   const [permError, setPermError] = useState("");
+  const permissionsRef = useRef(null);
+  permissionsRef.current = permissions;
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
@@ -41,7 +43,10 @@ export function AuthProvider({ children }) {
       return;
     }
     let cancelled = false;
-    setPermLoading(true);
+    // Only show "loading" the first time (or after a different user logs in) —
+    // never when permissions are already on screen.
+    setPermissions((prev) => (prev && prev.email === email ? prev : null));
+    setPermLoading(!permissionsRef.current || permissionsRef.current.email !== email);
     setPermError("");
     supabase
       .from("user_permissions")
