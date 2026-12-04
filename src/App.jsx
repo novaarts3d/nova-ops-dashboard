@@ -2694,7 +2694,6 @@ const INVENTORY_TEMPLATE_COLUMNS = [
   { label: "Unit Cost", key: "unitCost" },
   { label: "Total Value", key: "totalValue" },
   { label: "Vendor", key: "vendor" },
-  { label: "Project ID", key: "projectId" },
 ];
 const normalizeHeader = (h) => String(h ?? "").trim().toLowerCase().replace(/[^a-z0-9]/g, "");
 function excelCellToNumber(v) {
@@ -3017,7 +3016,7 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
   // cost/category rather than retyping the material name from scratch.
   const pendingRequests = materialRequests.filter((r) => r.status === "Pending" || r.status === "Ordered");
   const fulfillRequest = (request) => {
-    setForm({ ...BLANK_ITEM, name: request.itemName, unit: request.unit || "pcs", quantity: request.qty, projectId: request.orderName || "" });
+    setForm({ ...BLANK_ITEM, name: request.itemName, unit: request.unit || "pcs", quantity: request.qty });
     setEditingId(null);
     setActiveId(uid());
     setFulfillingRequestId(request.id);
@@ -3099,8 +3098,7 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
           (i.name || "").toLowerCase().includes(q) ||
           (i.category || "").toLowerCase().includes(q) ||
           (i.sku || "").toLowerCase().includes(q) ||
-          (i.vendor || "").toLowerCase().includes(q) ||
-          (i.projectId || "").toLowerCase().includes(q)
+          (i.vendor || "").toLowerCase().includes(q)
       )
     : items;
 
@@ -3328,7 +3326,7 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
         </div>
         {/* Vertical scrollbar on the LEFT; header row stays frozen while rows scroll */}
         <div ref={tableScrollRef} onScroll={onTableScroll} className="nova-inv-scroll" style={{ maxHeight: 960, minHeight: 520, overflow: "auto", direction: "rtl" }}>
-        <table ref={tableRef} dir="ltr" className="w-full text-sm min-w-[1320px]">
+        <table ref={tableRef} dir="ltr" className="w-full text-sm min-w-[1220px]">
           <thead className="bg-red-50 text-red-700 text-xs font-semibold uppercase tracking-wide sticky top-0 z-10">
             <tr>
               <SortHeader label="Date" sortField="lastTxnDate" />
@@ -3340,7 +3338,6 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
               <SortHeader label="Unit Cost" sortField="unitCost" align="right" />
               <SortHeader label="Total Value" sortField="totalValue" align="right" />
               <SortHeader label="Vendor" sortField="vendor" />
-              <SortHeader label="Project ID" sortField="projectId" />
               <SortHeader label="Status" sortField="status" />
               <th className="px-4 py-2.5 text-right">Actions</th>
             </tr>
@@ -3392,7 +3389,6 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
                     {fmt(Number(item.quantity || 0) * Number(item.unitCost || 0))}
                   </td>
                   <td className="px-4 py-3 text-neutral-600 whitespace-nowrap">{item.vendor || "—"}</td>
-                  <td className="px-4 py-3 text-xs text-neutral-500 font-mono whitespace-nowrap">{item.projectId || "—"}</td>
                   <td className="px-4 py-3 whitespace-nowrap">
                     <Pill tone={status.tone}>{status.label}</Pill>
                   </td>
@@ -3539,13 +3535,6 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
                 {withCurrent(vendorNames, form.vendor).map((v) => (<option key={v} value={v}>{v}</option>))}
               </select>
               {vendorNames.length === 0 && <span className="text-[11px] text-neutral-400">No vendors yet — add them in Client / Vendor Registration.</span>}
-            </Field>
-            <Field label="Project ID">
-              <select className={inputCls} value={form.projectId || ""} onChange={(e) => setForm({ ...form, projectId: e.target.value })}>
-                <option value="">— select project —</option>
-                {withCurrent(projectNames, form.projectId).map((n) => (<option key={n} value={n}>{projectLabel(n)}</option>))}
-              </select>
-              {projectNames.length === 0 && <span className="text-[11px] text-neutral-400">No projects yet — add them in Orders / Projects.</span>}
             </Field>
           </div>
           {activeId && <AttachmentsField recordId={activeId} label="Purchase bills" />}
@@ -4772,7 +4761,6 @@ function InventoryPrintLayout({ items, company }) {
             <th style={cell}>Material</th>
             <th style={cell}>Stockgroup</th>
             <th style={cell}>Vendor</th>
-            <th style={cell}>Project ID</th>
             <th style={{ ...cell, textAlign: "right" }}>Qty</th>
             <th style={{ ...cell, textAlign: "right" }}>Unit Cost</th>
             <th style={{ ...cell, textAlign: "right" }}>Total Value</th>
@@ -4784,7 +4772,6 @@ function InventoryPrintLayout({ items, company }) {
               <td style={cell}>{i.name}</td>
               <td style={cell}>{i.category}</td>
               <td style={cell}>{i.vendor || "—"}</td>
-              <td style={cell}>{i.projectId || "—"}</td>
               <td style={{ ...cell, textAlign: "right" }}>{i.quantity} {i.unit}</td>
               <td style={{ ...cell, textAlign: "right" }}>{fmt(i.unitCost)}</td>
               <td style={{ ...cell, textAlign: "right" }}>{fmt(Number(i.quantity || 0) * Number(i.unitCost || 0))}</td>
@@ -7054,11 +7041,22 @@ function DeliveryDocsTab({ docs, setDocs, company, setCompany, orders, partyRegi
           <Field label="GSTIN">
             <input className={inputCls} value={company.gstin} maxLength={15} onChange={(e) => setCompany({ ...company, gstin: formatGSTINStrict(e.target.value) })} />
           </Field>
-          <div className="col-span-2">
-            <Field label="Address">
-              <input className={inputCls} value={company.address} onChange={(e) => setCompany({ ...company, address: e.target.value })} />
-            </Field>
-          </div>
+          {[["address1", "Address line 1"], ["address2", "Address line 2"], ["address3", "Address line 3"]].map(([key, label]) => (
+            <div className="col-span-2" key={key}>
+              <Field label={label}>
+                <input
+                  className={inputCls}
+                  value={key === "address1" ? (company.address1 ?? company.address ?? "") : (company[key] || "")}
+                  onChange={(e) => {
+                    const next = { ...company, address1: company.address1 ?? company.address ?? "", [key]: e.target.value };
+                    // Printed documents read `address`, so keep it as the three lines joined together.
+                    next.address = [next.address1, next.address2, next.address3].map((x) => String(x || "").trim()).filter(Boolean).join(", ");
+                    setCompany(next);
+                  }}
+                />
+              </Field>
+            </div>
+          ))}
           <Field label="Phone">
             <input className={inputCls} value={company.phone || ""} onChange={(e) => setCompany({ ...company, phone: e.target.value })} />
           </Field>
