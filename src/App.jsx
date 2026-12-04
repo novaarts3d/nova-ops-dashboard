@@ -676,7 +676,6 @@ const ALL_TABS = [
   { id: "quotation", label: "Quotation", icon: FileText },
   { id: "orders", label: "Orders / Projects", icon: Briefcase },
   { id: "trackSheet", label: "Project Track Sheet", icon: FileSpreadsheet },
-  { id: "workflow", label: "Production Workflow", icon: Workflow },
   { id: "purchaseOrders", label: "Purchase Orders", icon: ClipboardList },
   { id: "clientPayments", label: "Client Payments", icon: CreditCard },
   { id: "vendorPayments", label: "Vendor Payments", icon: CreditCard },
@@ -2443,23 +2442,12 @@ export default function NovaOps() {
             inventory={inventory}
             setInventory={setInventory}
             employees={employees}
+            machines={quotationMachines}
+            timelineTags={timelineTags}
+            setTimelineTags={setTimelineTags}
             setPrintContent={setPrintContent}
             setPrintTitle={setPrintTitle}
             company={company}
-          />
-        )}
-        {tab === "workflow" && (
-          <ProductionWorkflowTab
-            orders={orders}
-            setOrders={setOrders}
-            employees={employees}
-            workflow={productionWorkflow}
-            setWorkflow={setProductionWorkflow}
-            materialRequests={materialRequests}
-            setMaterialRequests={setMaterialRequests}
-            company={company}
-            setPrintContent={setPrintContent}
-            setPrintTitle={setPrintTitle}
           />
         )}
         {tab === "purchaseOrders" && (
@@ -5586,13 +5574,197 @@ function OrdersTab({ orders, setOrders, company, partyRegistrations, setPrintCon
 // Gross Worth (its order value) at 18% total — split as 9% CGST + 9% SGST for
 // an intra-state client, or shown as a single 18% IGST line for inter-state.
 // Both modes total the same 18%; only the split shown differs.
-function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, employees, setPrintContent, setPrintTitle, company }) {
+// ---------- PROJECT TRACK SHEET: Flow of Work ----------
+const FLOW_STATUSES = ["Pending", "In Progress", "Approved"];
+const PART_STATUSES = ["Pending", "In Progress", "Done"];
+const FLOW_STAGES = [
+  { key: "cad", letter: "A", title: "CAD Design" },
+  { key: "machining", letter: "B", title: "Machining" },
+  { key: "materials", letter: "C", title: "Materials" },
+  { key: "assembly", letter: "D", title: "Assembly" },
+  { key: "painting", letter: "E", title: "Painting" },
+  { key: "qc", letter: "F", title: "Quality Control" },
+  { key: "finalApproval", letter: "G", title: "Final Approval" },
+  { key: "delivery", letter: "", title: "Delivery" },
+];
+const hoursRateCost = (hours, rate) => {
+  if (!hours && !rate) return "";
+  return String(Math.round(Number(hours || 0) * Number(rate || 0) * 100) / 100);
+};
+
+function FlowCard({ number, letter, title, subtitle, children }) {
+  return (
+    <div className="border border-neutral-200 rounded-xl p-4 bg-white space-y-4">
+      <div className="flex items-center gap-2">
+        <span className="min-w-6 h-6 px-1.5 rounded-full bg-red-600 text-white text-xs font-bold flex items-center justify-center">{number || letter}</span>
+        <div>
+          <div className="font-bold text-neutral-900 text-sm">{title}</div>
+          {subtitle && <div className="text-[11px] text-neutral-400">{subtitle}</div>}
+        </div>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+// Owner = the employee responsible for the stage; Approved stamps today's date.
+function StageApproval({ stage = {}, employees, onChange }) {
+  const owner = employees.find((e) => e.id === stage.ownerId);
+  return (
+    <div className="border-t border-neutral-100 pt-3">
+      <div className="text-xs font-semibold text-neutral-500 mb-2">Approval &amp; ownership</div>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
+        <label className="text-xs text-neutral-500 md:col-span-1">Owner (responsible)
+          <select className={`${inputCls} w-full`} value={stage.ownerId || ""} onChange={(e) => onChange({ ownerId: e.target.value })}>
+            <option value="">— select employee —</option>
+            {employees.filter((e) => e.workStatus === "Active" || e.id === stage.ownerId).map((e) => (
+              <option key={e.id} value={e.id}>{e.name}{e.role ? ` · ${e.role}` : ""}</option>
+            ))}
+          </select>
+        </label>
+        <label className="text-xs text-neutral-500">Status
+          <select className={`${inputCls} w-full`} value={stage.status || "Pending"}
+            onChange={(e) => onChange({ status: e.target.value, approvedOn: e.target.value === "Approved" ? todayISO() : "" })}>
+            {FLOW_STATUSES.map((st) => (<option key={st}>{st}</option>))}
+          </select>
+        </label>
+        <div className="text-xs text-neutral-500 pb-2">
+          {owner && <div>Designation: <span className="font-semibold text-neutral-700">{owner.role || "—"}</span></div>}
+          {stage.status === "Approved" && stage.approvedOn && <div className="text-emerald-700 font-semibold">Approved on {formatDateDMY(stage.approvedOn)}</div>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Timeline rows (stage tag + From / To + inclusive day count). Tags are shared with the
+// Quotation tab; "Manage Timeline" adds or removes them.
+function TimelineBlock({ rows = [], onChange, tags, setTags }) {
+  const [pick, setPick] = useState({ tagId: "", from: "", to: "" });
+  const [manage, setManage] = useState(false);
+  const bad = pick.from && pick.to && pick.to < pick.from;
+  const add = () => {
+    const tag = tags.find((t) => t.id === pick.tagId);
+    if (!tag || !pick.from || !pick.to || bad) return;
+    onChange([...rows, { id: uid(), tagId: tag.id, tag: tag.name, from: pick.from, to: pick.to }]);
+    setPick({ tagId: "", from: "", to: "" });
+  };
+  return (
+    <div className="border-t border-neutral-100 pt-3 space-y-2">
+      <div className="flex justify-between items-center">
+        <div className="text-xs font-semibold text-neutral-500">Timeline</div>
+        <button onClick={() => setManage(true)} className="text-xs font-semibold text-red-600 hover:text-red-700">Manage Timeline</button>
+      </div>
+      {rows.length > 0 && (
+        <div className="border border-neutral-200 rounded-lg overflow-hidden">
+          <table className="w-full text-sm">
+            <thead className="bg-neutral-50 text-xs text-neutral-500 uppercase">
+              <tr>
+                <th className="px-3 py-2 text-left">Stage</th>
+                <th className="px-3 py-2 text-left">From</th>
+                <th className="px-3 py-2 text-left">To</th>
+                <th className="px-3 py-2 text-right">No. of Days</th>
+                <th className="w-8"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((t) => (
+                <tr key={t.id} className="border-t border-neutral-100">
+                  <td className="px-3 py-2 font-medium">{t.tag}</td>
+                  <td className="px-3 py-2">{formatDateDMY(t.from)}</td>
+                  <td className="px-3 py-2">{formatDateDMY(t.to)}</td>
+                  <td className="px-3 py-2 text-right font-semibold">{dayLabel(daysInclusive(t.from, t.to))}</td>
+                  <td className="px-2 text-right">
+                    <button onClick={() => onChange(rows.filter((x) => x.id !== t.id))} className="text-neutral-300 hover:text-red-600" title="Remove"><Trash2 size={14} /></button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <div className="grid grid-cols-12 gap-2 items-end bg-neutral-50 border border-neutral-200 rounded-lg p-2">
+        <div className="col-span-4">
+          <select className={`${inputCls} w-full`} value={pick.tagId} onChange={(e) => setPick({ ...pick, tagId: e.target.value })}>
+            <option value="">— select stage —</option>
+            {tags.map((t) => (<option key={t.id} value={t.id}>{t.name}</option>))}
+          </select>
+        </div>
+        <div className="col-span-3">
+          <span className="text-[11px] text-neutral-500">From</span>
+          <input type="date" className={`${inputCls} w-full`} value={pick.from} onChange={(e) => setPick({ ...pick, from: e.target.value })} />
+        </div>
+        <div className="col-span-3">
+          <span className="text-[11px] text-neutral-500">To</span>
+          <input type="date" className={`${inputCls} w-full`} min={pick.from || undefined} value={pick.to} onChange={(e) => setPick({ ...pick, to: e.target.value })} />
+        </div>
+        <button onClick={add} disabled={!pick.tagId || !pick.from || !pick.to || bad} className="col-span-2 text-red-600 hover:text-red-700 disabled:opacity-30 flex justify-center pb-2" title="Add timeline stage">
+          <Plus size={18} />
+        </button>
+      </div>
+      {bad && <p className="text-xs text-red-600">The “To” date can’t be before the “From” date.</p>}
+      {pick.from && pick.to && !bad && <p className="text-xs text-neutral-600">Duration: <span className="font-bold">{dayLabel(daysInclusive(pick.from, pick.to))}</span></p>}
+      {manage && (
+        <ManageListModal
+          title="Manage Timeline"
+          items={tags}
+          nameOf={(x) => x.name}
+          make={(name) => ({ id: uid(), name })}
+          onChange={(list, close) => { if (close) setManage(false); else setTags(list); }}
+        />
+      )}
+    </div>
+  );
+}
+
+// Part IDs come from A. CAD Design; each later stage tracks its own status per part.
+function StageParts({ parts, stage = {}, onChange }) {
+  const valid = parts.filter((x) => String(x.partId || "").trim());
+  if (valid.length === 0) {
+    return <p className="text-xs text-neutral-400">No Part IDs yet — add them in A. CAD Design and they will appear here.</p>;
+  }
+  const statusOf = (id) => (stage.partStatus || {})[id] || "Pending";
+  return (
+    <div className="border border-neutral-200 rounded-lg overflow-hidden">
+      <table className="w-full text-sm">
+        <thead className="bg-neutral-50 text-xs text-neutral-500 uppercase">
+          <tr><th className="px-3 py-2 text-left">Part ID</th><th className="px-3 py-2 text-left w-48">Status</th></tr>
+        </thead>
+        <tbody>
+          {valid.map((x) => (
+            <tr key={x.id} className="border-t border-neutral-100">
+              <td className="px-3 py-1.5 font-medium">{x.partId}</td>
+              <td className="px-3 py-1.5">
+                <select className={`${inputCls} w-full text-xs py-1`} value={statusOf(x.id)}
+                  onChange={(e) => onChange({ partStatus: { ...(stage.partStatus || {}), [x.id]: e.target.value } })}>
+                  {PART_STATUSES.map((st) => (<option key={st}>{st}</option>))}
+                </select>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, employees, machines = [], timelineTags = [], setTimelineTags = () => {}, setPrintContent, setPrintTitle, company }) {
   const [selectedId, setSelectedId] = useState(orders[0]?.id || null);
   const selected = orders.find((o) => o.id === selectedId) || null;
 
   const updateOrder = (patch) => {
     setOrders((prev) => prev.map((o) => (o.id === selectedId ? { ...o, ...patch } : o)));
   };
+
+  const flow = selected?.flow || {};
+  const stageOf = (key) => flow[key] || {};
+  const updateStage = (key, patch) => updateOrder({ flow: { ...flow, [key]: { ...(flow[key] || {}), ...patch } } });
+  const cadParts = stageOf("cad").parts || [];
+  const dupCad = duplicatePartIds(cadParts);
+  const machineRows = stageOf("machining").machines || [];
+  const cadTotal = cadParts.reduce((sum, x) => sum + Number(x.cost || 0), 0);
+  const machineTotal = machineRows.reduce((sum, x) => sum + Number(x.cost || 0), 0);
+  const [machPick, setMachPick] = useState({ machineId: "", hours: "", rate: "" });
 
   const [prodForm, setProdForm] = useState({ itemId: "", qty: "" });
   const [empForm, setEmpForm] = useState({ employeeId: "", hours: "", shiftType: "GS", cost: "", date: todayISO() });
@@ -5712,11 +5884,6 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
       <div className="flex justify-between items-center flex-wrap gap-3">
         <h2 className="font-bold text-lg text-neutral-900">Project Track Sheet</h2>
         <div className="flex items-center gap-2">
-          <select className={inputCls} value={selectedId || ""} onChange={(e) => setSelectedId(e.target.value)}>
-            {orders.map((o) => (
-              <option key={o.id} value={o.id}>{o.name}{o.client ? ` · ${o.client}` : ""}</option>
-            ))}
-          </select>
           <button
             onClick={() => {
               setPrintTitle(`${selected.name}-Track-Sheet`);
@@ -5735,6 +5902,8 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
                   sgst={sgst}
                   netProfit={netProfit}
                   marginPct={marginPct}
+                  flow={flow}
+                  employees={employees}
                   company={company}
                 />
               );
@@ -5746,9 +5915,17 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
         </div>
       </div>
 
-      <p className="text-xs text-neutral-400 -mt-2">
-        {selected.client ? `Client: ${selected.client} · ` : ""}Log every product used from Inventory and every worker's hours from Employee Master Data below — cost, tax, and profit update live as you go.
-      </p>
+      {/* 1 — Project ID (project list comes from Orders / Projects) */}
+      <FlowCard number="1" title="Project ID" subtitle="Pick the project from Orders / Projects.">
+        <label className="text-xs text-neutral-500 block">Project ID
+          <select className={`${inputCls} w-full mt-1`} value={selectedId || ""} onChange={(e) => setSelectedId(e.target.value)}>
+            {orders.map((o) => (
+              <option key={o.id} value={o.id}>{o.name}{o.client ? ` · ${o.client}` : ""}</option>
+            ))}
+          </select>
+        </label>
+        {selected.client && <p className="text-xs text-neutral-500 -mt-2">Client: <span className="font-semibold text-neutral-700">{selected.client}</span></p>}
+      </FlowCard>
 
       <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
         <Card label="Gross Worth" value={fmt(grossWorth)} sub="Project order value" />
@@ -5771,7 +5948,95 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
         </select>
       </div>
 
-      {/* ---- Products consumed, from Inventory ---- */}
+      {/* 2 — Project Work flow */}
+      <div className="flex items-center gap-2 pt-2">
+        <span className="w-6 h-6 rounded-full bg-red-600 text-white text-xs font-bold flex items-center justify-center">2</span>
+        <h3 className="font-bold text-neutral-900">Project Work flow</h3>
+      </div>
+
+      {/* A — CAD Design */}
+      <FlowCard letter="A" title="CAD Design" subtitle="Part IDs with design hours and rate. Later stages pick these Part IDs up automatically.">
+        <div className="space-y-2">
+          <div className="grid grid-cols-12 gap-2 text-[11px] font-semibold text-neutral-400 uppercase px-1">
+            <span className="col-span-4">Part ID</span><span className="col-span-2">Hrs</span><span className="col-span-2">Rate / Hr (₹)</span><span className="col-span-3">Design Cost (₹)</span><span className="col-span-1"></span>
+          </div>
+          {cadParts.map((x) => {
+            const dup = dupCad.has(partKey(x.partId));
+            return (
+              <div key={x.id} className="grid grid-cols-12 gap-2 items-center">
+                <div className="col-span-4">
+                  <input className={`${inputCls} w-full ${dup ? "border-red-400 bg-red-50" : ""}`} placeholder="e.g. PA-001" value={x.partId || ""}
+                    onChange={(e) => updateStage("cad", { parts: cadParts.map((r) => (r.id === x.id ? { ...r, partId: e.target.value } : r)) })} />
+                  {dup && <span className="text-[10px] text-red-600">Duplicate Part ID</span>}
+                </div>
+                <input className={`${inputCls} col-span-2`} type="number" min="0" step="0.01" placeholder="Hrs" value={x.hours || ""}
+                  onChange={(e) => updateStage("cad", { parts: cadParts.map((r) => (r.id === x.id ? { ...r, hours: e.target.value, cost: hoursRateCost(e.target.value, r.rate) } : r)) })} />
+                <input className={`${inputCls} col-span-2`} type="number" min="0" step="0.01" placeholder="₹ / hr" value={x.rate || ""}
+                  onChange={(e) => updateStage("cad", { parts: cadParts.map((r) => (r.id === x.id ? { ...r, rate: e.target.value, cost: hoursRateCost(r.hours, e.target.value) } : r)) })} />
+                <div className={`${inputCls} col-span-3 bg-neutral-50 font-semibold text-neutral-800 flex items-center`}>{fmt(x.cost)}</div>
+                <button onClick={() => updateStage("cad", { parts: cadParts.filter((r) => r.id !== x.id) })} className="col-span-1 text-neutral-300 hover:text-red-600 flex justify-center" title="Remove part"><Trash2 size={15} /></button>
+              </div>
+            );
+          })}
+          <div className="flex justify-between items-center">
+            <button onClick={() => updateStage("cad", { parts: [...cadParts, { id: uid(), partId: "", hours: "", rate: "", cost: "" }] })} className="text-red-600 hover:text-red-700 text-xs font-semibold inline-flex items-center gap-1"><Plus size={14} /> Add part</button>
+            <span className="text-sm">CAD design cost: <span className="font-bold">{fmt(cadTotal)}</span></span>
+          </div>
+        </div>
+        <TimelineBlock rows={stageOf("cad").timeline} onChange={(rows) => updateStage("cad", { timeline: rows })} tags={timelineTags} setTags={setTimelineTags} />
+        <StageApproval stage={stageOf("cad")} employees={employees} onChange={(patch) => updateStage("cad", patch)} />
+      </FlowCard>
+
+      {/* B — Machining */}
+      <FlowCard letter="B" title="Machining" subtitle="Machines come from the machine list set up in the Quotation tab — add or edit machines and rates there.">
+        <div className="space-y-2">
+          {machineRows.length > 0 && (
+            <div className="border border-neutral-200 rounded-lg overflow-hidden">
+              <table className="w-full text-sm">
+                <thead className="bg-neutral-50 text-xs text-neutral-500 uppercase">
+                  <tr><th className="px-3 py-2 text-left">Machine</th><th className="px-3 py-2 text-right">Hrs</th><th className="px-3 py-2 text-right">Rate / Hr</th><th className="px-3 py-2 text-right">Cost</th><th className="w-8"></th></tr>
+                </thead>
+                <tbody>
+                  {machineRows.map((x) => (
+                    <tr key={x.id} className="border-t border-neutral-100">
+                      <td className="px-3 py-2 font-medium">{x.name}</td>
+                      <td className="px-3 py-2 text-right">{x.hours}</td>
+                      <td className="px-3 py-2 text-right">{fmt(x.rate)}</td>
+                      <td className="px-3 py-2 text-right font-semibold">{fmt(x.cost)}</td>
+                      <td className="px-2 text-right"><button onClick={() => updateStage("machining", { machines: machineRows.filter((r) => r.id !== x.id) })} className="text-neutral-300 hover:text-red-600"><Trash2 size={14} /></button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <div className="grid grid-cols-12 gap-2 items-end bg-neutral-50 border border-neutral-200 rounded-lg p-2">
+            <select className={`${inputCls} col-span-5`} value={machPick.machineId}
+              onChange={(e) => { const m = machines.find((x) => x.id === e.target.value); setMachPick({ ...machPick, machineId: e.target.value, rate: m && m.rate ? m.rate : machPick.rate }); }}>
+              <option value="">— select machine —</option>
+              {machines.map((m) => (<option key={m.id} value={m.id}>{m.name}</option>))}
+            </select>
+            <input className={`${inputCls} col-span-2`} type="number" min="0" step="0.01" placeholder="Hrs" value={machPick.hours} onChange={(e) => setMachPick({ ...machPick, hours: e.target.value })} />
+            <input className={`${inputCls} col-span-2`} type="number" min="0" step="0.01" placeholder="₹ / hr" value={machPick.rate} onChange={(e) => setMachPick({ ...machPick, rate: e.target.value })} />
+            <span className="col-span-2 text-xs text-neutral-500 pb-2">{machPick.hours && machPick.rate ? fmt(Number(machPick.hours) * Number(machPick.rate)) : "—"}</span>
+            <button
+              disabled={!machPick.machineId || !(Number(machPick.hours) > 0)}
+              onClick={() => {
+                const m = machines.find((x) => x.id === machPick.machineId);
+                if (!m) return;
+                updateStage("machining", { machines: [...machineRows, { id: uid(), machineId: m.id, name: m.name, hours: machPick.hours, rate: machPick.rate, cost: hoursRateCost(machPick.hours, machPick.rate) }] });
+                setMachPick({ machineId: "", hours: "", rate: "" });
+              }}
+              className="col-span-1 text-red-600 hover:text-red-700 disabled:opacity-30 flex justify-center pb-2" title="Add machine"><Plus size={18} /></button>
+          </div>
+          <div className="text-right text-sm">Machining cost: <span className="font-bold">{fmt(machineTotal)}</span></div>
+        </div>
+        <TimelineBlock rows={stageOf("machining").timeline} onChange={(rows) => updateStage("machining", { timeline: rows })} tags={timelineTags} setTags={setTimelineTags} />
+        <StageApproval stage={stageOf("machining")} employees={employees} onChange={(patch) => updateStage("machining", patch)} />
+      </FlowCard>
+
+      {/* C — Materials (from Inventory, FIFO) */}
+      <FlowCard letter="C" title="Materials" subtitle="Material list comes from Inventory; oldest stock is used first (FIFO).">
       <div className="bg-white border border-neutral-200 rounded-xl p-4">
         <div className="text-sm font-semibold text-neutral-700 mb-2">Products consumed (from Inventory)</div>
         {productAllocations.length > 0 && (
@@ -5850,6 +6115,44 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
           <p className="text-[11px] text-neutral-400 mt-1.5">No inventory items yet — add some in the Inventory tab first.</p>
         )}
       </div>
+
+        <StageApproval stage={stageOf("materials")} employees={employees} onChange={(patch) => updateStage("materials", patch)} />
+      </FlowCard>
+
+      {/* D — Assembly */}
+      <FlowCard letter="D" title="Assembly" subtitle="Part IDs are taken from A. CAD Design.">
+        <StageParts parts={cadParts} stage={stageOf("assembly")} onChange={(patch) => updateStage("assembly", patch)} />
+        <TimelineBlock rows={stageOf("assembly").timeline} onChange={(rows) => updateStage("assembly", { timeline: rows })} tags={timelineTags} setTags={setTimelineTags} />
+        <StageApproval stage={stageOf("assembly")} employees={employees} onChange={(patch) => updateStage("assembly", patch)} />
+      </FlowCard>
+
+      {/* E — Painting */}
+      <FlowCard letter="E" title="Painting" subtitle="Part IDs are taken from A. CAD Design.">
+        <StageParts parts={cadParts} stage={stageOf("painting")} onChange={(patch) => updateStage("painting", patch)} />
+        <TimelineBlock rows={stageOf("painting").timeline} onChange={(rows) => updateStage("painting", { timeline: rows })} tags={timelineTags} setTags={setTimelineTags} />
+        <StageApproval stage={stageOf("painting")} employees={employees} onChange={(patch) => updateStage("painting", patch)} />
+      </FlowCard>
+
+      {/* F — Quality Control */}
+      <FlowCard letter="F" title="Quality Control" subtitle="Part IDs are taken from A. CAD Design.">
+        <StageParts parts={cadParts} stage={stageOf("qc")} onChange={(patch) => updateStage("qc", patch)} />
+        <TimelineBlock rows={stageOf("qc").timeline} onChange={(rows) => updateStage("qc", { timeline: rows })} tags={timelineTags} setTags={setTimelineTags} />
+        <StageApproval stage={stageOf("qc")} employees={employees} onChange={(patch) => updateStage("qc", patch)} />
+      </FlowCard>
+
+      {/* G — Final Approval */}
+      <FlowCard letter="G" title="Final Approval" subtitle="Part IDs are taken from A. CAD Design.">
+        <StageParts parts={cadParts} stage={stageOf("finalApproval")} onChange={(patch) => updateStage("finalApproval", patch)} />
+        <TimelineBlock rows={stageOf("finalApproval").timeline} onChange={(rows) => updateStage("finalApproval", { timeline: rows })} tags={timelineTags} setTags={setTimelineTags} />
+        <StageApproval stage={stageOf("finalApproval")} employees={employees} onChange={(patch) => updateStage("finalApproval", patch)} />
+      </FlowCard>
+
+      {/* 3 — Delivery */}
+      <FlowCard number="3" title="Delivery" subtitle="Part IDs are taken from A. CAD Design.">
+        <StageParts parts={cadParts} stage={stageOf("delivery")} onChange={(patch) => updateStage("delivery", patch)} />
+        <TimelineBlock rows={stageOf("delivery").timeline} onChange={(rows) => updateStage("delivery", { timeline: rows })} tags={timelineTags} setTags={setTimelineTags} />
+        <StageApproval stage={stageOf("delivery")} employees={employees} onChange={(patch) => updateStage("delivery", patch)} />
+      </FlowCard>
 
       {/* ---- Worker hours, from Employee Master Data ---- */}
       <div className="bg-white border border-neutral-200 rounded-xl p-4">
@@ -5963,7 +6266,9 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
   );
 }
 
-function ProjectTrackSheetPrintLayout({ order, productAllocations, employeeEntries, productCost, laborCost, totalCost, grossWorth, gstMode, taxAmount, cgst, sgst, netProfit, marginPct, company }) {
+function ProjectTrackSheetPrintLayout({ order, productAllocations, employeeEntries, productCost, laborCost, totalCost, grossWorth, gstMode, taxAmount, cgst, sgst, netProfit, marginPct, flow = {}, employees = [], company }) {
+  const ownerName = (id) => employees.find((e) => e.id === id)?.name || "—";
+  const tlText = (rows) => (rows || []).map((t) => `${t.tag}: ${formatDateDMY(t.from)} → ${formatDateDMY(t.to)} (${dayLabel(daysInclusive(t.from, t.to))})`).join("  |  ") || "—";
   return (
     <div style={{ fontFamily: "Arial, sans-serif", padding: 24 }}>
       <h1 style={{ fontSize: 20, marginBottom: 2 }}>{company?.name || "Company"}</h1>
@@ -5984,6 +6289,51 @@ function ProjectTrackSheetPrintLayout({ order, productAllocations, employeeEntri
           <tr><td style={{ padding: "4px 0", fontWeight: "bold" }}>Net Profit</td><td style={{ textAlign: "right", fontWeight: "bold" }}>{fmt(netProfit)} ({marginPct}%)</td></tr>
         </tbody>
       </table>
+
+      <h3 style={{ fontSize: 14, marginTop: 24 }}>Project Work flow</h3>
+      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11 }}>
+        <thead>
+          <tr style={{ borderBottom: "1px solid #ccc" }}>
+            <th style={{ textAlign: "left", padding: 4 }}>Stage</th>
+            <th style={{ textAlign: "left", padding: 4 }}>Owner</th>
+            <th style={{ textAlign: "left", padding: 4 }}>Status</th>
+            <th style={{ textAlign: "left", padding: 4 }}>Timeline</th>
+          </tr>
+        </thead>
+        <tbody>
+          {FLOW_STAGES.map((st) => {
+            const f = flow[st.key] || {};
+            return (
+              <tr key={st.key} style={{ borderBottom: "1px solid #eee", verticalAlign: "top" }}>
+                <td style={{ padding: 4, fontWeight: "bold" }}>{st.letter ? `${st.letter}. ` : ""}{st.title}</td>
+                <td style={{ padding: 4 }}>{ownerName(f.ownerId)}</td>
+                <td style={{ padding: 4 }}>{f.status || "Pending"}{f.status === "Approved" && f.approvedOn ? ` (${formatDateDMY(f.approvedOn)})` : ""}</td>
+                <td style={{ padding: 4 }}>{st.key === "materials" ? "—" : tlText(f.timeline)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+
+      {(flow.cad?.parts || []).length > 0 && (<>
+        <h3 style={{ fontSize: 14, marginTop: 24 }}>CAD Design</h3>
+        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11 }}>
+          <thead><tr style={{ borderBottom: "1px solid #ccc" }}><th style={{ textAlign: "left", padding: 4 }}>Part ID</th><th style={{ textAlign: "right", padding: 4 }}>Hrs</th><th style={{ textAlign: "right", padding: 4 }}>Rate / Hr</th><th style={{ textAlign: "right", padding: 4 }}>Design Cost</th></tr></thead>
+          <tbody>
+            {flow.cad.parts.map((x) => (<tr key={x.id} style={{ borderBottom: "1px solid #eee" }}><td style={{ padding: 4 }}>{x.partId || "—"}</td><td style={{ padding: 4, textAlign: "right" }}>{x.hours || "—"}</td><td style={{ padding: 4, textAlign: "right" }}>{x.rate ? fmt(x.rate) : "—"}</td><td style={{ padding: 4, textAlign: "right" }}>{fmt(x.cost)}</td></tr>))}
+          </tbody>
+        </table>
+      </>)}
+
+      {(flow.machining?.machines || []).length > 0 && (<>
+        <h3 style={{ fontSize: 14, marginTop: 24 }}>Machining</h3>
+        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11 }}>
+          <thead><tr style={{ borderBottom: "1px solid #ccc" }}><th style={{ textAlign: "left", padding: 4 }}>Machine</th><th style={{ textAlign: "right", padding: 4 }}>Hrs</th><th style={{ textAlign: "right", padding: 4 }}>Rate / Hr</th><th style={{ textAlign: "right", padding: 4 }}>Cost</th></tr></thead>
+          <tbody>
+            {flow.machining.machines.map((x) => (<tr key={x.id} style={{ borderBottom: "1px solid #eee" }}><td style={{ padding: 4 }}>{x.name}</td><td style={{ padding: 4, textAlign: "right" }}>{x.hours}</td><td style={{ padding: 4, textAlign: "right" }}>{fmt(x.rate)}</td><td style={{ padding: 4, textAlign: "right" }}>{fmt(x.cost)}</td></tr>))}
+          </tbody>
+        </table>
+      </>)}
 
       <h3 style={{ fontSize: 14, marginTop: 24 }}>Products consumed</h3>
       <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11 }}>
