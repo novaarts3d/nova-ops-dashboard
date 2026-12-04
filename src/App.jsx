@@ -2809,46 +2809,37 @@ async function parseInventoryExcelFile(file, existingItems) {
     const unitCost = excelCellToNumber(getField(normRow, "unitCost"));
     const vendor = String(getField(normRow, "vendor")).trim();
     const projectId = String(getField(normRow, "projectId")).trim();
-    const signedQty = purchaseIssue === "Issue" ? -qty : qty;
 
-    const existingIdx = nextItems.findIndex(
-      (i) =>
-        (i.name || "").trim().toLowerCase() === material.toLowerCase() &&
-        (i.category || "").trim().toLowerCase() === stockgroup.toLowerCase()
-    );
-
-    if (existingIdx >= 0) {
-      const prevQty = Number(nextItems[existingIdx].quantity || 0);
-      nextItems[existingIdx] = {
-        ...nextItems[existingIdx],
-        name: material,
-        category: stockgroup || nextItems[existingIdx].category,
-        unit,
-        quantity: String(prevQty + signedQty),
-        unitCost: String(unitCost || nextItems[existingIdx].unitCost || 0),
-        lastTxnDate: date || nextItems[existingIdx].lastTxnDate || "",
-        lastTxnType: purchaseIssue,
-        vendor: vendor || nextItems[existingIdx].vendor || "",
-        projectId: projectId || nextItems[existingIdx].projectId || "",
-      };
-      updated += 1;
-    } else {
-      nextItems.push({
-        id: uid(),
-        name: material,
-        sku: "",
-        category: stockgroup,
-        quantity: String(signedQty),
-        unit,
-        reorderLevel: "",
-        unitCost: String(unitCost),
-        lastTxnDate: date,
-        lastTxnType: purchaseIssue,
-        vendor,
-        projectId,
+    if (purchaseIssue === "Issue") {
+      // Older sheets may still contain stock-out rows: take them from the oldest lots first.
+      const lowerName = material.toLowerCase();
+      const plan = fifoPlan(nextItems, (i) => (i.name || "").trim().toLowerCase() === lowerName, qty);
+      if (plan.slices.length === 0) { skipped += 1; return; }
+      plan.slices.forEach(({ lot, take }) => {
+        const idx = nextItems.findIndex((i) => i.id === lot.id);
+        nextItems[idx] = { ...nextItems[idx], quantity: String(roundQty(Number(nextItems[idx].quantity || 0) - take)) };
       });
-      added += 1;
+      updated += 1;
+      return;
     }
+
+    // Opening Balance / Purchase: every row becomes its own lot (own date, qty and cost),
+    // so FIFO can later use up the oldest purchase first.
+    nextItems.push({
+      id: uid(),
+      name: material,
+      sku: "",
+      category: stockgroup,
+      quantity: String(qty),
+      unit,
+      reorderLevel: "",
+      unitCost: String(unitCost),
+      lastTxnDate: date,
+      lastTxnType: purchaseIssue,
+      vendor,
+      projectId,
+    });
+    added += 1;
   });
 
   return { nextItems, added, updated, skipped, totalRows: rows.length };
@@ -2875,6 +2866,36 @@ function categoryColor(category) {
   for (let i = 0; i < category.length; i++) hash = (hash * 31 + category.charCodeAt(i)) % CATEGORY_COLOR_CLASSES.length;
   return CATEGORY_COLOR_CLASSES[Math.abs(hash) % CATEGORY_COLOR_CLASSES.length];
 }
+// ---- FIFO (first in, first out) ----
+// Every Purchase / Opening Balance row in Inventory is its own "lot" with its own date,
+// remaining quantity and unit cost. When material is issued to a project, the OLDEST
+// lots (by purchase date, then by the order they were added) are used up first.
+// Two lots are "the same material" when their SKU matches (or, if there is no SKU,
+// when name + unit match).
+const materialKey = (i) => {
+  const sku = String(i.sku || "").trim().toLowerCase();
+  return sku ? `sku:${sku}` : `name:${String(i.name || "").trim().toLowerCase()}|${String(i.unit || "").trim().toLowerCase()}`;
+};
+const roundQty = (n) => Math.round(n * 1e6) / 1e6;
+const fifoLots = (inventory, match) =>
+  inventory
+    .map((it, idx) => ({ it, idx }))
+    .filter(({ it }) => match(it) && Number(it.quantity || 0) > 0)
+    .sort((a, b) => String(a.it.lastTxnDate || "").localeCompare(String(b.it.lastTxnDate || "")) || a.idx - b.idx)
+    .map((x) => x.it);
+// Which lots (and how much of each) would be used to issue `qty`, oldest first.
+const fifoPlan = (inventory, match, qty) => {
+  let remaining = Number(qty || 0);
+  const slices = [];
+  for (const lot of fifoLots(inventory, match)) {
+    if (remaining <= 1e-9) break;
+    const take = Math.min(Number(lot.quantity || 0), remaining);
+    slices.push({ lot, take: roundQty(take) });
+    remaining = roundQty(remaining - take);
+  }
+  return { slices, shortfall: Math.max(0, remaining) };
+};
+
 function stockStatus(item) {
   const qty = Number(item.quantity || 0);
   const reorder = Number(item.reorderLevel || 0);
@@ -2953,6 +2974,9 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
   }, []);
   const [fulfillingRequestId, setFulfillingRequestId] = useState(null);
   const [manage, setManage] = useState(null); // "categories" | "units" while a Manage window is open
+  const [invView, setInvView] = useState("purchase"); // "purchase" | "issue"
+  const [issueQuery, setIssueQuery] = useState("");
+  const [issueProject, setIssueProject] = useState("all");
   const m = { ...DEFAULT_INVENTORY_MASTERS, ...(masters || {}) };
   const setList = (key) => (list) => setMasters({ ...m, [key]: list });
   const withExisting = (list, field) =>
@@ -3105,6 +3129,30 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
     return 0;
   });
 
+  // Issue window: every material taken from stock for a project in Project Track Sheet.
+  // Read straight from the projects, so it can never drift out of step with them.
+  const issueRows = orders
+    .flatMap((o) => (o.productAllocations || []).map((e) => ({ ...e, projectId: o.name || "", client: o.client || "" })))
+    .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+  const issueProjects = [...new Set(issueRows.map((r) => r.projectId).filter(Boolean))];
+  const issueFiltered = issueRows.filter((r) => {
+    if (issueProject !== "all" && r.projectId !== issueProject) return false;
+    const q = issueQuery.trim().toLowerCase();
+    return !q || [r.itemName, r.sku, r.projectId].some((v) => String(v || "").toLowerCase().includes(q));
+  });
+  const issueTotal = issueFiltered.reduce((sum, r) => sum + Number(r.cost || 0), 0);
+  const ISSUE_COLUMNS = [
+    { label: "Date", value: (r) => formatDateDMY(r.date) },
+    { label: "Material", value: (r) => r.itemName || "" },
+    { label: "SKU", value: (r) => r.sku || "" },
+    { label: "Unit", value: (r) => r.unit || "" },
+    { label: "Qty", value: (r) => Number(r.qty || 0) },
+    { label: "Unit Cost", value: (r) => Number(r.unitCost || 0) },
+    { label: "Total Value", value: (r) => Number(r.cost || 0) },
+    { label: "From purchase of", value: (r) => (r.lotDate ? formatDateDMY(r.lotDate) : "") },
+    { label: "Project ID", value: (r) => r.projectId || "" },
+  ];
+
   const totalInventoryValue = items.reduce((s, i) => s + Number(i.quantity || 0) * Number(i.unitCost || 0), 0);
   const lowStockCount = items.filter((i) => Number(i.quantity) <= Number(i.reorderLevel || 0)).length;
 
@@ -3122,6 +3170,16 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
 
   return (
     <div className="space-y-4">
+      <div className="flex gap-2 border-b border-neutral-200 pb-3">
+        {[["purchase", "Purchase"], ["issue", "Issue"]].map(([id, label]) => (
+          <button key={id} onClick={() => setInvView(id)}
+            className={`px-4 py-1.5 rounded-full text-sm font-semibold transition ${invView === id ? "bg-red-600 text-white" : "bg-neutral-100 text-neutral-600 hover:bg-neutral-200"}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {invView === "purchase" && (<>
       <div className="flex justify-between items-end flex-wrap gap-3">
         <div>
           <div className="text-[11px] font-semibold text-neutral-400 uppercase tracking-wide mb-0.5">Catalogue</div>
@@ -3366,6 +3424,71 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
         </table>
         </div>
       </div>
+
+      </>)}
+
+      {invView === "issue" && (
+        <div className="space-y-4">
+          <div className="flex justify-between items-end flex-wrap gap-3">
+            <div>
+              <div className="text-[11px] font-semibold text-neutral-400 uppercase tracking-wide mb-0.5">Stock out</div>
+              <h2 className="font-serif font-bold text-2xl text-neutral-900">Material Issued to Projects</h2>
+              <p className="text-xs text-neutral-400 mt-1">
+                Filled automatically when material is added to a project in Project Track Sheet. Oldest purchases are used first (FIFO).
+              </p>
+            </div>
+            <button
+              onClick={() => exportExcel(issueFiltered, ISSUE_COLUMNS, "Nova-Inventory-Issue", "Issue")}
+              disabled={issueFiltered.length === 0}
+              className="inline-flex items-center gap-1.5 bg-white border border-neutral-300 hover:border-red-400 disabled:opacity-40 text-sm font-semibold px-4 py-2 rounded-lg transition"
+            >
+              <Download size={16} /> Download Excel
+            </button>
+          </div>
+
+          <div className="flex items-center gap-3 flex-wrap">
+            <input className={`${inputCls} w-64`} placeholder="Search material, SKU or project" value={issueQuery} onChange={(e) => setIssueQuery(e.target.value)} />
+            <select className={`${inputCls} w-56`} value={issueProject} onChange={(e) => setIssueProject(e.target.value)}>
+              <option value="all">All projects</option>
+              {issueProjects.map((pj) => (<option key={pj} value={pj}>{pj}</option>))}
+            </select>
+            <span className="text-sm text-neutral-500 ml-auto">Total issued value: <span className="font-bold text-neutral-900">{fmt(issueTotal)}</span></span>
+          </div>
+
+          <div className="bg-white border border-neutral-200 rounded-2xl overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm min-w-[1000px]">
+                <thead className="bg-red-50 text-red-700 text-xs font-semibold uppercase tracking-wide">
+                  <tr>
+                    {["Date", "Material", "Unit", "Qty", "Unit Cost", "Total Value", "From purchase of", "Project ID"].map((h, i) => (
+                      <th key={h} className={`px-4 py-2.5 whitespace-nowrap ${i >= 3 && i <= 5 ? "text-right" : "text-left"}`}>{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {issueFiltered.length === 0 && (
+                    <tr><td colSpan={8} className="px-4 py-10 text-center text-sm text-neutral-400">
+                      {issueRows.length === 0 ? "Nothing issued yet — add material to a project in Project Track Sheet and it will appear here." : "No issued material matches your search."}
+                    </td></tr>
+                  )}
+                  {issueFiltered.map((r) => (
+                    <tr key={r.id} className="border-t border-neutral-100">
+                      <td className="px-4 py-2 whitespace-nowrap">{formatDateDMY(r.date)}</td>
+                      <td className="px-4 py-2">{r.itemName}{r.sku ? <span className="text-[11px] text-neutral-400"> · {r.sku}</span> : null}</td>
+                      <td className="px-4 py-2">{r.unit}</td>
+                      <td className="px-4 py-2 text-right">{r.qty}</td>
+                      <td className="px-4 py-2 text-right">{fmt(r.unitCost)}</td>
+                      <td className="px-4 py-2 text-right font-semibold">{fmt(r.cost)}</td>
+                      <td className="px-4 py-2 whitespace-nowrap text-neutral-500">{r.lotDate ? formatDateDMY(r.lotDate) : "—"}</td>
+                      <td className="px-4 py-2"><Pill tone="red">{r.projectId || "—"}</Pill></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
 
       {open && (
         <Modal
@@ -5474,26 +5597,51 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
   const [prodForm, setProdForm] = useState({ itemId: "", qty: "" });
   const [empForm, setEmpForm] = useState({ employeeId: "", hours: "", shiftType: "GS", cost: "", date: todayISO() });
 
+  // Materials offered in the dropdown: one line per material (SKU, or name + unit) with its
+  // total stock across all purchase lots. Issuing uses the oldest lots first (FIFO).
+  const materialOptions = (() => {
+    const map = new Map();
+    inventory.forEach((i) => {
+      const q = Number(i.quantity || 0);
+      if (q <= 0) return;
+      const k = materialKey(i);
+      const e = map.get(k) || { key: k, name: i.name, unit: i.unit, total: 0, lots: 0 };
+      e.total = roundQty(e.total + q);
+      e.lots += 1;
+      map.set(k, e);
+    });
+    return [...map.values()].sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  })();
+  const prodPlan = prodForm.itemId && Number(prodForm.qty) > 0
+    ? fifoPlan(inventory, (i) => materialKey(i) === prodForm.itemId, prodForm.qty)
+    : null;
+  const prodPlanCost = prodPlan ? prodPlan.slices.reduce((sum, { lot, take }) => sum + take * Number(lot.unitCost || 0), 0) : 0;
+
   const addProduct = () => {
-    const item = inventory.find((i) => i.id === prodForm.itemId);
-    if (!item || !prodForm.qty) return;
-    const qtyUsed = Number(prodForm.qty);
-    const cost = qtyUsed * Number(item.unitCost || 0);
-    const entry = {
+    if (!prodForm.itemId || !(Number(prodForm.qty) > 0)) return;
+    const plan = fifoPlan(inventory, (i) => materialKey(i) === prodForm.itemId, prodForm.qty);
+    if (plan.slices.length === 0 || plan.shortfall > 0) return; // not enough stock — the warning under the form explains why
+    // One allocation line per lot used, so each keeps that lot's own unit cost and purchase date.
+    const entries = plan.slices.map(({ lot, take }) => ({
       id: uid(),
-      itemId: item.id,
-      itemName: item.name,
-      qty: prodForm.qty,
-      unit: item.unit,
-      unitCost: item.unitCost,
-      cost,
+      itemId: lot.id,
+      itemName: lot.name,
+      sku: lot.sku || "",
+      qty: String(take),
+      unit: lot.unit,
+      unitCost: lot.unitCost,
+      cost: take * Number(lot.unitCost || 0),
       date: todayISO(),
-    };
-    updateOrder({ productAllocations: [...(selected.productAllocations || []), entry] });
-    // Deduct from Inventory stock so quantity on hand stays accurate — this is
-    // the whole point of linking the two tabs together.
+      lotDate: lot.lastTxnDate || "",
+    }));
+    updateOrder({ productAllocations: [...(selected.productAllocations || []), ...entries] });
+    // Deduct from the lots so stock on hand stays accurate. These lines also appear in
+    // Inventory → Issue (with this project's ID) straight away.
     setInventory((prev) =>
-      prev.map((i) => (i.id === item.id ? { ...i, quantity: Number(i.quantity || 0) - qtyUsed } : i))
+      prev.map((i) => {
+        const hit = plan.slices.find((x) => x.lot.id === i.id);
+        return hit ? { ...i, quantity: String(roundQty(Number(i.quantity || 0) - hit.take)) } : i;
+      })
     );
     setProdForm({ itemId: "", qty: "" });
   };
@@ -5503,7 +5651,7 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
     // Undoing a consumption should give the stock back, not leave it deducted.
     if (entry) {
       setInventory((prev) =>
-        prev.map((i) => (i.id === entry.itemId ? { ...i, quantity: Number(i.quantity || 0) + Number(entry.qty || 0) } : i))
+        prev.map((i) => (i.id === entry.itemId ? { ...i, quantity: String(roundQty(Number(i.quantity || 0) + Number(entry.qty || 0))) } : i))
       );
     }
   };
@@ -5636,6 +5784,7 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
                   <th className="text-right px-3 py-2">Unit cost</th>
                   <th className="text-right px-3 py-2">Cost</th>
                   <th className="text-left px-3 py-2">Date</th>
+                  <th className="text-left px-3 py-2">From purchase of</th>
                   <th className="px-3 py-2"></th>
                 </tr>
               </thead>
@@ -5647,6 +5796,7 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
                     <td className="px-3 py-1.5 text-right">{fmt(e.unitCost)}</td>
                     <td className="px-3 py-1.5 text-right">{fmt(e.cost)}</td>
                     <td className="px-3 py-1.5">{e.date}</td>
+                    <td className="px-3 py-1.5">{e.lotDate ? formatDateDMY(e.lotDate) : "—"}</td>
                     <td className="px-3 py-1.5 text-right">
                       <button onClick={() => { if (window.confirm("Remove this item allocation?")) removeProduct(e.id); }} className="text-neutral-400 hover:text-red-600">
                         <Trash2 size={13} />
@@ -5664,9 +5814,9 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
             value={prodForm.itemId}
             onChange={(e) => setProdForm({ ...prodForm, itemId: e.target.value })}
           >
-            <option value="">— select product from Inventory —</option>
-            {inventory.map((i) => (
-              <option key={i.id} value={i.id}>{i.name} · {fmt(i.unitCost)}/{i.unit || "unit"} · {i.quantity} in stock</option>
+            <option value="">— select material from Inventory —</option>
+            {materialOptions.map((m) => (
+              <option key={m.key} value={m.key}>{m.name} · {m.total} {m.unit || "unit"} in stock{m.lots > 1 ? ` (${m.lots} purchases)` : ""}</option>
             ))}
           </select>
           <input
@@ -5677,17 +5827,23 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
             onChange={(e) => setProdForm({ ...prodForm, qty: e.target.value })}
           />
           <div className="col-span-2 text-xs text-neutral-500 px-1">
-            {prodForm.itemId && prodForm.qty
-              ? fmt(Number(prodForm.qty || 0) * Number(inventory.find((i) => i.id === prodForm.itemId)?.unitCost || 0))
-              : "—"}
+            {prodPlan && prodPlan.shortfall === 0 ? fmt(prodPlanCost) : "—"}
           </div>
           <button onClick={addProduct} className="col-span-1 text-red-600 hover:text-red-700 flex justify-center">
             <Plus size={16} />
           </button>
         </div>
-        {prodForm.itemId && prodForm.qty && Number(prodForm.qty) > Number(inventory.find((i) => i.id === prodForm.itemId)?.quantity || 0) && (
+        {prodPlan && prodPlan.shortfall > 0 && (
           <p className="text-[11px] text-red-600 mt-1.5 font-semibold">
-            ⚠ Only {inventory.find((i) => i.id === prodForm.itemId)?.quantity || 0} {inventory.find((i) => i.id === prodForm.itemId)?.unit || "unit(s)"} in stock — adding this will take Inventory negative.
+            ⚠ Only {roundQty(Number(prodForm.qty) - prodPlan.shortfall)} in stock — reduce the quantity or add the purchase in Inventory first.
+          </p>
+        )}
+        {prodPlan && prodPlan.shortfall === 0 && prodPlan.slices.length > 0 && (
+          <p className="text-[11px] text-neutral-500 mt-1.5">
+            FIFO — oldest stock first:{" "}
+            {prodPlan.slices.map(({ lot, take }, i) => (
+              <span key={lot.id}>{i > 0 ? " → " : ""}{take} {lot.unit || ""} from {lot.lastTxnDate ? formatDateDMY(lot.lastTxnDate) : "undated stock"} @ {fmt(lot.unitCost)}</span>
+            ))}
           </p>
         )}
         {inventory.length === 0 && (
@@ -7310,6 +7466,22 @@ function Stat({ icon, tone, label, value, sub }) {
 
 function PayrollDashboard({ rows, month, setMonth, slips, setSlips, company, isAdmin, setPrintContent, setPrintTitle }) {
   const [deliveryOpen, setDeliveryOpen] = useState(false);
+  // One message for every employee. {name} {month} {net} {company} are filled in per person.
+  // Remembered in this browser so it doesn't have to be retyped every month.
+  const MAIL_KEY = "nova-payslip-mail-template";
+  const DEFAULT_MAIL = {
+    subject: "Payslip for {month} – {company}",
+    body: "Dear {name},\n\nPlease find attached your payslip for {month}.\n\nRegards,\nHR – {company}",
+  };
+  const [mail, setMail] = useState(() => {
+    try { const v = JSON.parse(localStorage.getItem(MAIL_KEY) || "null"); return v && v.subject !== undefined ? v : DEFAULT_MAIL; } catch { return DEFAULT_MAIL; }
+  });
+  const updateMail = (patch) => {
+    const next = { ...mail, ...patch };
+    setMail(next);
+    try { localStorage.setItem(MAIL_KEY, JSON.stringify(next)); } catch { /* storage unavailable — message just isn't remembered */ }
+  };
+  const [downloading, setDownloading] = useState(false);
 
   const total = rows.length;
   const generatedRows = rows.filter((r) => r.generated);
@@ -7358,6 +7530,33 @@ function PayrollDashboard({ rows, month, setMonth, slips, setSlips, company, isA
   };
 
   const R = 46, C = 2 * Math.PI * R;
+
+  const fillTemplate = (text, r) =>
+    String(text || "")
+      .replace(/\{name\}/gi, r.emp.name || "")
+      .replace(/\{month\}/gi, monthTitle(month))
+      .replace(/\{net\}/gi, fmt(r.net))
+      .replace(/\{company\}/gi, company?.name || "");
+  // Opens a Gmail compose window in the browser with To / Subject / Message already filled in.
+  // Gmail can't be given an attachment from a web page — the PDF is attached by hand before Send.
+  const openGmail = (r) => {
+    const url = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(r.emp.email)}&su=${encodeURIComponent(fillTemplate(mail.subject, r))}&body=${encodeURIComponent(fillTemplate(mail.body, r))}`;
+    window.open(url, "_blank", "noopener,noreferrer");
+  };
+  const payslipFileName = (r) => `Payslip-${String(r.emp.name || "Employee").trim().replace(/\s+/g, "-")}-${month}`;
+  const printPayslip = (r) => {
+    setPrintTitle(payslipFileName(r));
+    setPrintContent(<SalarySlipPrintLayout slip={r.slip} employee={r.emp} company={company} />);
+  };
+  // Saves one printable payslip file per employee, one after another (the app prepares one at a time).
+  const downloadAll = async () => {
+    setDownloading(true);
+    for (const r of generatedRows) {
+      printPayslip(r);
+      await new Promise((res) => setTimeout(res, 1000));
+    }
+    setDownloading(false);
+  };
 
   return (
     <div className="space-y-5">
@@ -7453,28 +7652,48 @@ function PayrollDashboard({ rows, month, setMonth, slips, setSlips, company, isA
       </div>
 
       {deliveryOpen && (
-        <Modal title={`Payslip delivery – ${monthTitle(month)}`} onClose={() => setDeliveryOpen(false)}>
-          <div className="space-y-3">
+        <Modal title={`Send payslips – ${monthTitle(month)}`} onClose={() => setDeliveryOpen(false)} wide>
+          <div className="space-y-4">
             <div className="flex items-start gap-2 bg-sky-50 border border-sky-200 rounded-lg p-3 text-xs text-sky-800">
               <Info size={14} className="mt-0.5 shrink-0" />
-              <span>Download each payslip as PDF, send it to the employee, then mark it Sent / Failed here. The dashboard counts update automatically.</span>
+              <span>
+                1) Write the message once below. 2) For each employee: <b>PDF</b> to get the payslip file, then <b>Open Gmail</b> — a draft opens with their Mail ID and your message, attach the payslip and press Send.
+                3) Set the status to <b>Sent</b>. Gmail opens in the account you're signed in to in this browser.
+              </span>
             </div>
+
+            <div className="border border-neutral-200 rounded-xl p-3 space-y-2">
+              <div className="text-sm font-bold text-neutral-800">Message (same for every employee)</div>
+              <input className={`${inputCls} w-full`} placeholder="Subject" value={mail.subject} onChange={(e) => updateMail({ subject: e.target.value })} />
+              <textarea className={`${inputCls} w-full`} rows={6} placeholder="Message" value={mail.body} onChange={(e) => updateMail({ body: e.target.value })} />
+              <div className="flex items-center justify-between flex-wrap gap-2 text-[11px] text-neutral-400">
+                <span>Fills in automatically: {"{name}"} {"{month}"} {"{net}"} {"{company}"}</span>
+                <button type="button" onClick={() => updateMail(DEFAULT_MAIL)} className="font-semibold text-red-600 hover:text-red-700">Reset message</button>
+              </div>
+            </div>
+
             {generated === 0 ? (
               <div className="text-sm text-neutral-500 py-6 text-center">No payslips generated for this month yet.</div>
             ) : (
-              <div className="border border-neutral-200 rounded-lg divide-y divide-neutral-100 max-h-80 overflow-auto">
+              <div className="border border-neutral-200 rounded-lg divide-y divide-neutral-100 max-h-72 overflow-auto">
                 {generatedRows.map((r) => (
-                  <div key={r.slip.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+                  <div key={r.slip.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm flex-wrap">
                     <div className="min-w-0">
                       <div className="font-semibold text-neutral-800 truncate">{r.emp.name}</div>
-                      <div className="text-[11px] text-neutral-400">Net {fmt(r.net)}</div>
+                      <div className="text-[11px] text-neutral-400">
+                        {r.emp.email ? r.emp.email : <span className="text-amber-600">Mail ID missing — add it in Employee Master Data</span>} · Net {fmt(r.net)}
+                      </div>
                     </div>
                     <div className="flex items-center gap-3">
-                      <button
-                        onClick={() => { setPrintTitle(`Salary-Slip-${r.emp.name}-${month}`); setPrintContent(<SalarySlipPrintLayout slip={r.slip} employee={r.emp} company={company} />); }}
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:text-red-700"
-                      >
+                      <button onClick={() => printPayslip(r)} className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:text-red-700">
                         <Printer size={13} /> PDF
+                      </button>
+                      <button
+                        onClick={() => openGmail(r)}
+                        disabled={!r.emp.email}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:text-red-700 disabled:text-neutral-300 disabled:cursor-not-allowed"
+                      >
+                        <Mail size={13} /> Open Gmail
                       </button>
                       <select className={inputCls + " !w-28"} value={emailOf(r)} onChange={(e) => setEmail(r.slip.id, e.target.value)}>
                         <option>Pending</option>
@@ -7486,12 +7705,19 @@ function PayrollDashboard({ rows, month, setMonth, slips, setSlips, company, isA
                 ))}
               </div>
             )}
-            <div className="flex justify-end">
+            <div className="flex justify-between items-center flex-wrap gap-2">
+              <button onClick={downloadAll} disabled={generated === 0 || downloading}
+                className="inline-flex items-center gap-1.5 border border-neutral-300 hover:border-red-400 hover:text-red-600 disabled:opacity-40 text-neutral-700 text-xs font-semibold px-3 py-2 rounded-lg">
+                <Printer size={13} /> {downloading ? "Preparing…" : "Download all payslips"}
+              </button>
               <button onClick={markAllSent} disabled={pendingMail === 0}
                 className="inline-flex items-center gap-1.5 bg-red-600 disabled:bg-neutral-300 hover:bg-red-700 text-white text-xs font-semibold px-3 py-2 rounded-lg">
                 <Mail size={13} /> Mark all pending as Sent
               </button>
             </div>
+            <p className="text-[11px] text-neutral-400">
+              "Download all" saves one payslip file per employee (the same file the PDF button gives). Open each file and choose Save as PDF in the print window. Your browser may ask to allow multiple downloads.
+            </p>
           </div>
         </Modal>
       )}
