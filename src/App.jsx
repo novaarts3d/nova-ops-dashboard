@@ -31,6 +31,7 @@ const KEYS = {
   quotationTimelineTags: "nova-quotation-timeline-tags",
   employeeMasters: "nova-employee-masters",
   inventoryMasters: "nova-inventory-masters",
+  hrPolicies: "nova-hr-policies",
 };
 
 // Persistence: Supabase Postgres (table `app_storage`, one row per key) - real
@@ -2140,6 +2141,7 @@ export default function NovaOps() {
   const [quotationMachines, setQuotationMachines] = useState(DEFAULT_QUOTATION_MACHINES);
   const [timelineTags, setTimelineTags] = useState(DEFAULT_TIMELINE_TAGS);
   const [whatsappRecipients, setWhatsappRecipients] = useState([]);
+  const [hrPolicies, setHrPolicies] = useState(DEFAULT_HR_POLICIES);
   const [employeeMasters, setEmployeeMasters] = useState(DEFAULT_EMPLOYEE_MASTERS);
   const [inventoryMasters, setInventoryMasters] = useState(DEFAULT_INVENTORY_MASTERS);
   const [company, setCompany] = useState({ name: "NOVA", address: "", gstin: "" });
@@ -2229,6 +2231,7 @@ export default function NovaOps() {
       setQuotations(qt);
       setEmployeeMasters({ ...DEFAULT_EMPLOYEE_MASTERS, ...(await loadObj(KEYS.employeeMasters, {})) });
       setInventoryMasters({ ...DEFAULT_INVENTORY_MASTERS, ...(await loadObj(KEYS.inventoryMasters, {})) });
+      { const hp = await loadObj(KEYS.hrPolicies, null); if (hp && Array.isArray(hp.list)) setHrPolicies(hp.list); }
       if (qm.length) setQuotationMachines(qm);
       if (tt.length) setTimelineTags(tt);
       setLoading(false);
@@ -2334,6 +2337,9 @@ export default function NovaOps() {
   useEffect(() => {
     if (!loading) saveObj(KEYS.inventoryMasters, inventoryMasters);
   }, [inventoryMasters, loading]);
+  useEffect(() => {
+    if (!loading) saveObj(KEYS.hrPolicies, { list: hrPolicies });
+  }, [hrPolicies, loading]);
 
   const tabs = ALL_TABS;
   const openPurchaseRequests = materialRequests.filter((r) => r.status === "Pending").length; // shown as a badge on the Inventory tab
@@ -2495,6 +2501,8 @@ export default function NovaOps() {
             setPrintTitle={setPrintTitle}
             whatsappRecipients={whatsappRecipients}
             setWhatsappRecipients={setWhatsappRecipients}
+            hrPolicies={hrPolicies}
+            setHrPolicies={setHrPolicies}
           />
         )}
         {tab === "employerMaster" && <EmployerMasterTab company={company} setCompany={setCompany} />}
@@ -3973,7 +3981,18 @@ function formatLeaveCount(n) {
   return Number.isInteger(n) ? String(n) : n.toFixed(1);
 }
 
-function AttendanceTab({ records, setRecords, employees, company, setPrintContent, setPrintTitle, whatsappRecipients, setWhatsappRecipients }) {
+// HR policy notes shown (and managed) on Attendance -> HR Policies. These are reference notes; the leave
+// counters on that page use LEAVE_LIMITS above.
+const DEFAULT_HR_POLICIES = [
+  { id: "hp-cl", title: "Casual Leave (CL)", text: "12 Casual Leave (CL) per year \u2014 no carryover to next year. 2 \u00D7 Half CL = 1 CL, counted against the same 12/year quota." },
+  { id: "hp-ml", title: "Medical Leave (ML)", text: "12 Medical Leave (ML) per year \u2014 no carryover to next year." },
+  { id: "hp-perm", title: "Permission", text: "4 Permissions per month \u2014 no carryover to next month." },
+  { id: "hp-sun", title: "Weekly Holiday", text: "Sundays count as a weekly holiday (H) automatically." },
+];
+
+function AttendanceTab({ records, setRecords, employees, company, setPrintContent, setPrintTitle, whatsappRecipients, setWhatsappRecipients, hrPolicies = DEFAULT_HR_POLICIES, setHrPolicies = () => {} }) {
+  const [sub, setSub] = useState("tracker");
+  const [policyForm, setPolicyForm] = useState(null); // { id?, title, text }
   const [date, setDate] = useState(todayISO());
   const [draft, setDraft] = useState({});
   const [draftSlot, setDraftSlot] = useState({});
@@ -4157,7 +4176,7 @@ function AttendanceTab({ records, setRecords, employees, company, setPrintConten
     <div className="space-y-4">
       <div className="flex justify-between items-center flex-wrap gap-3">
         <h2 className="font-bold text-lg text-neutral-900">Attendance</h2>
-        <div className="flex items-center gap-2">
+        {sub === "tracker" && <div className="flex items-center gap-2">
           <DateInput
            
             className={inputCls}
@@ -4166,9 +4185,19 @@ function AttendanceTab({ records, setRecords, employees, company, setPrintConten
             onChange={(e) => setDate(e.target.value)}
           />
           <AddButton onClick={save} text="Save day" disabled={isFutureDate} />
-        </div>
+        </div>}
       </div>
 
+      <div className="flex gap-2 border-b border-neutral-200 pb-3 flex-wrap">
+        {[["tracker", "Attendance Tracker"], ["history", "History Sheet"], ["policies", "HR Policies"]].map(([id, label]) => (
+          <button key={id} onClick={() => { setSub(id); setPolicyForm(null); }}
+            className={`px-4 py-1.5 rounded-full text-sm font-semibold transition ${sub === id ? "bg-red-600 text-white" : "bg-neutral-100 text-neutral-600 hover:bg-neutral-200"}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {sub === "tracker" && (<>
       {isFutureDate && (
         <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-2 text-xs text-red-700 flex items-center gap-2">
           <AlertTriangle size={14} className="shrink-0" />
@@ -4293,17 +4322,37 @@ function AttendanceTab({ records, setRecords, employees, company, setPrintConten
         </div>
       )}
 
+      </>)}
+
+      {sub === "policies" && (<>
+      <div className="bg-white border border-neutral-200 rounded-xl p-4">
+        <div className="text-sm font-semibold text-neutral-800 mb-3">HR Policies</div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {hrPolicies.map((hp) => (
+            <div key={hp.id} className="border border-neutral-200 rounded-xl p-3 bg-neutral-50 group">
+              <div className="flex justify-between items-start gap-2">
+                <div className="font-semibold text-sm text-neutral-800">{hp.title}</div>
+                <div className="flex gap-1.5 text-neutral-400">
+                  <button aria-label="Edit policy" className="hover:text-red-600" onClick={() => setPolicyForm({ ...hp })}><Pencil size={14} /></button>
+                  <button aria-label="Delete policy" className="hover:text-red-600" onClick={() => { if (window.confirm(`Delete policy "${hp.title}"?`)) setHrPolicies(hrPolicies.filter((x) => x.id !== hp.id)); }}><Trash2 size={14} /></button>
+                </div>
+              </div>
+              <p className="text-xs text-neutral-500 mt-1 whitespace-pre-line">{hp.text}</p>
+            </div>
+          ))}
+          <button
+            onClick={() => setPolicyForm({ title: "", text: "" })}
+            className="border-2 border-dashed border-neutral-300 hover:border-red-400 hover:text-red-600 text-neutral-400 rounded-xl p-3 min-h-[72px] flex items-center justify-center gap-1.5 text-sm font-semibold transition"
+          >
+            <Plus size={18} /> Add HR policy
+          </button>
+        </div>
+      </div>
+
       <div className="bg-white border border-neutral-200 rounded-xl p-4">
         <div className="text-sm font-semibold text-neutral-800 mb-2">
           Leave usage &#x2014; CL/ML for {usageYear}, Permission for {usageMonth}
         </div>
-        <ul className="text-xs text-neutral-400 mb-3 space-y-0.5 list-disc pl-4">
-          <li>12 Casual Leave (CL) per year &#x2014; no carryover to next year.</li>
-          <li>2 &#xD7; Half CL = 1 CL, counted against the same 12/year quota.</li>
-          <li>12 Medical Leave (ML) per year &#x2014; no carryover to next year.</li>
-          <li>4 Permissions per month &#x2014; no carryover to next month.</li>
-          <li>Sundays count as a weekly holiday (H) automatically.</li>
-        </ul>
         <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
           {monthlyUsage.map((u) => {
             const over = u.cl > LEAVE_LIMITS.CL || u.ml > LEAVE_LIMITS.ML || u.permission > LEAVE_LIMITS.Permission;
@@ -4321,9 +4370,12 @@ function AttendanceTab({ records, setRecords, employees, company, setPrintConten
         </div>
       </div>
 
+      </>)}
+
+      {sub === "history" && (
       <div>
-        <div className="flex justify-between items-center flex-wrap gap-3 mt-6 mb-2">
-          <h3 className="font-semibold text-sm text-neutral-600">History</h3>
+        <div className="flex justify-between items-center flex-wrap gap-3 mb-2">
+          <h3 className="font-semibold text-sm text-neutral-600">History Sheet</h3>
           <div className="flex items-center gap-2 flex-wrap">
             <select className={inputCls} value={historyMode} onChange={(e) => setHistoryMode(e.target.value)}>
               <option value="day">Single day</option>
@@ -4371,6 +4423,32 @@ function AttendanceTab({ records, setRecords, employees, company, setPrintConten
           />
         )}
       </div>
+      )}
+
+      {policyForm && (
+        <Modal title={policyForm.id ? "Edit HR policy" : "Add HR policy"} onClose={() => setPolicyForm(null)}>
+          <div className="space-y-3">
+            <Field label="Policy title">
+              <input className={inputCls} value={policyForm.title} onChange={(e) => setPolicyForm({ ...policyForm, title: e.target.value })} placeholder="e.g. Late arrival" />
+            </Field>
+            <Field label="Policy details">
+              <textarea className={inputCls} rows={5} value={policyForm.text} onChange={(e) => setPolicyForm({ ...policyForm, text: e.target.value })} />
+            </Field>
+          </div>
+          <div className="mt-4 flex justify-end">
+            <AddButton
+              text={policyForm.id ? "Update policy" : "Add policy"}
+              onClick={() => {
+                const title = policyForm.title.trim();
+                if (!title) return;
+                if (policyForm.id) setHrPolicies(hrPolicies.map((x) => (x.id === policyForm.id ? { ...x, title, text: policyForm.text } : x)));
+                else setHrPolicies([...hrPolicies, { id: uid(), title, text: policyForm.text }]);
+                setPolicyForm(null);
+              }}
+            />
+          </div>
+        </Modal>
+      )}
 
       {editRow && (
         <Modal title="Edit attendance record" onClose={() => setEditRow(null)}>
