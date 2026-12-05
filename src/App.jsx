@@ -33,7 +33,7 @@ const KEYS = {
   inventoryMasters: "nova-inventory-masters",
 };
 
-// Persistence: Supabase Postgres (table `app_storage`, one row per key) â€” real
+// Persistence: Supabase Postgres (table `app_storage`, one row per key) - real
 // shared data across every device and every logged-in user. Function
 // signatures are unchanged so every existing loadList/saveList/loadObj/saveObj
 // call site elsewhere in this file needs zero edits.
@@ -84,7 +84,7 @@ function fileToDataUrl(file) {
   });
 }
 
-// Generic table export helpers â€” `columns` is [{ label, value(row) }, ...]
+// Generic table export helpers - `columns` is [{ label, value(row) }, ...]
 function downloadBlob(content, filename, mime) {
   const blob = new Blob([content], { type: mime });
   const url = URL.createObjectURL(blob);
@@ -93,7 +93,7 @@ function downloadBlob(content, filename, mime) {
   a.download = filename;
   // target=_blank + rel=noopener lets the browser open/download this outside a
   // sandboxed preview iframe (which blocks a same-frame forced download unless
-  // the parent explicitly sets allow-downloads) â€” the sandbox still permits
+  // the parent explicitly sets allow-downloads) - the sandbox still permits
   // popups to escape it, so this is what actually gets the file to save.
   a.target = "_blank";
   a.rel = "noopener noreferrer";
@@ -121,7 +121,7 @@ function exportExcel(rows, columns, filename, sheetName = "Sheet1") {
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, sheetName);
   // XLSX.writeFile builds its own anchor internally (no way to add target=_blank
-  // to it), which gets blocked the same way in a sandboxed preview iframe â€” build
+  // to it), which gets blocked the same way in a sandboxed preview iframe - build
   // the bytes ourselves and go through the shared downloadBlob() so the fix above
   // applies here too.
   const wbout = XLSX.write(wb, { bookType: "xlsx", type: "array" });
@@ -163,13 +163,13 @@ function formatSalary(raw) {
 }
 function sanitizeDateInput(value, previous) {
   // Native date inputs can, in some browsers, let a fast typist accumulate more
-  // than 4 digits in the year segment before the value settles â€” this rejects
+  // than 4 digits in the year segment before the value settles - this rejects
   // any change where the year portion isn't exactly 4 digits.
   const year = (value || "").split("-")[0];
   if (year && year.length !== 4) return previous;
   return value;
 }
-// Bank account numbers are always numeric â€” real ones run roughly 9â€“18 digits
+// Bank account numbers are always numeric - real ones run roughly 9-18 digits
 // depending on the bank, so this strips anything non-numeric and caps length
 // generously rather than enforcing one exact length like PAN/GSTIN do.
 function formatAccountNumber(raw) {
@@ -177,7 +177,7 @@ function formatAccountNumber(raw) {
 }
 
 const fmt = (n) =>
-  "â‚¹" + (Number(n) || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 });
+  "\u20B9" + (Number(n) || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 });
 const todayISO = () => new Date().toISOString().slice(0, 10);
 const monthKey = (d) => (d ? d.slice(0, 7) : "");
 const thisMonthKey = () => todayISO().slice(0, 7);
@@ -217,7 +217,7 @@ const inputCls =
 // receives the full matched registration record so callers can auto-fill other fields
 // (e.g. GSTIN, address). Give it a `key` that changes whenever the surrounding modal
 // opens for a new/different row, so its "custom text" state resets correctly.
-function PartyPicker({ label, value, onChange, records, onPick, placeholder }) {
+function PartyPicker({ label, value, onChange, records, onPick, placeholder, registry = "Client Registration" }) {
   const names = records.map((r) => r.name);
   const [custom, setCustom] = useState(!!value && !names.includes(value));
   return (
@@ -242,7 +242,7 @@ function PartyPicker({ label, value, onChange, records, onPick, placeholder }) {
           }
         }}
       >
-        <option value="">â€” select from Client Registration â€”</option>
+        <option value="">&#x2014; select from {registry} &#x2014;</option>
         {records.map((r) => (
           <option key={r.id} value={r.name}>{r.name}</option>
         ))}
@@ -251,14 +251,14 @@ function PartyPicker({ label, value, onChange, records, onPick, placeholder }) {
       {custom && (
         <input
           className={`${inputCls} mt-1.5`}
-          placeholder={placeholder || "Type nameâ€¦"}
+          placeholder={placeholder || "Type name\u2026"}
           value={value}
           onChange={(e) => onChange(e.target.value)}
         />
       )}
       {records.length === 0 && (
         <span className="text-[11px] text-neutral-400 mt-0.5">
-          No one registered yet â€” add them in Client / Vendor Registration first, or type a name manually above.
+          No one registered yet &#x2014; add them in Client / Vendor Registration first, or type a name manually above.
         </span>
       )}
     </Field>
@@ -377,11 +377,11 @@ function Pill({ children, tone }) {
   );
 }
 
-// Reusable attachment uploader â€” stores each record's files under their own
+// Reusable attachment uploader - stores each record's files under their own
 // storage key (nova-doc-<recordId>) so attachments never bloat the parent list.
 const MAX_ATTACHMENT_BYTES = 1.5 * 1024 * 1024;
 
-function AttachmentsField({ recordId, label = "Attachments", accept = "image/*,application/pdf", emptyText = "No files attached yet â€” bills, POs, or invoices you attach here stay linked to this record.", sizeHint = "try a smaller photo or a compressed PDF" }) {
+function AttachmentsField({ recordId, label = "Attachments", accept = "image/*,application/pdf", emptyText = "No files attached yet \u2014 bills, POs, or invoices you attach here stay linked to this record.", sizeHint = "try a smaller photo or a compressed PDF" }) {
   const [files, setFiles] = useState([]);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
@@ -408,14 +408,14 @@ function AttachmentsField({ recordId, label = "Attachments", accept = "image/*,a
     const picked = Array.from(e.target.files || []);
     for (const file of picked) {
       if (file.size > MAX_ATTACHMENT_BYTES) {
-        setError(`"${file.name}" is over 1.5 MB â€” ${sizeHint}.`);
+        setError(`"${file.name}" is over 1.5 MB \u2014 ${sizeHint}.`);
         continue;
       }
       try {
         const dataUrl = await fileToDataUrl(file);
         setFiles((prev) => [...prev, { id: uid(), name: file.name, size: file.size, dataUrl }]);
       } catch {
-        setError(`Couldn't read "${file.name}" â€” try again.`);
+        setError(`Couldn't read "${file.name}" \u2014 try again.`);
       }
     }
     e.target.value = "";
@@ -434,7 +434,7 @@ function AttachmentsField({ recordId, label = "Attachments", accept = "image/*,a
       </div>
       {error && <p className="text-xs text-red-600 mb-2">{error}</p>}
       {!loaded ? (
-        <p className="text-xs text-neutral-400">Loading attachmentsâ€¦</p>
+        <p className="text-xs text-neutral-400">Loading attachments&#x2026;</p>
       ) : files.length === 0 ? (
         <p className="text-xs text-neutral-400">{emptyText}</p>
       ) : (
@@ -456,7 +456,7 @@ function AttachmentsField({ recordId, label = "Attachments", accept = "image/*,a
 }
 
 // Admin-only panel: manage who can log in to what. Only creates/edits rows in
-// user_permissions â€” it can't create the underlying Supabase Auth user itself
+// user_permissions - it can't create the underlying Supabase Auth user itself
 // (that needs the Supabase dashboard, since the anon key has no admin rights).
 function AccessControlTab({ currentEmail }) {
   const [rows, setRows] = useState([]);
@@ -530,7 +530,7 @@ function AccessControlTab({ currentEmail }) {
       <div>
         <h2 className="font-bold text-lg text-neutral-900">Access Control</h2>
         <p className="text-xs text-neutral-400 mt-0.5">
-          Who can log in and which tabs they can see. Admins always see everything. To create the login itself, add the person in Supabase â†’ Authentication â†’ Users first â€” this panel only sets what they can access once they sign in.
+          Who can log in and which tabs they can see. Admins always see everything. To create the login itself, add the person in Supabase &#x2192; Authentication &#x2192; Users first &#x2014; this panel only sets what they can access once they sign in.
         </p>
       </div>
 
@@ -604,7 +604,7 @@ function AccessControlTab({ currentEmail }) {
           </thead>
           <tbody>
             {loading && (
-              <tr><td colSpan={4} className="px-4 py-6 text-center text-neutral-400 text-sm">Loadingâ€¦</td></tr>
+              <tr><td colSpan={4} className="px-4 py-6 text-center text-neutral-400 text-sm">Loading&#x2026;</td></tr>
             )}
             {!loading && rows.length === 0 && (
               <tr><td colSpan={4} className="px-4 py-6 text-center text-neutral-400 text-sm">No users added yet.</td></tr>
@@ -612,7 +612,7 @@ function AccessControlTab({ currentEmail }) {
             {rows.map((row) => (
               <tr key={row.id} className="border-t border-neutral-100 align-top">
                 <td className="px-4 py-3">
-                  <div className="font-semibold text-neutral-800">{row.display_name || "â€”"}</div>
+                  <div className="font-semibold text-neutral-800">{row.display_name || "\u2014"}</div>
                   <div className="text-xs text-neutral-400">{row.email}</div>
                 </td>
                 <td className="px-4 py-3">
@@ -664,7 +664,7 @@ function AccessControlTab({ currentEmail }) {
 }
 
 // Every real dashboard tab (excludes "access", which is admin-only and injected
-// separately) â€” shared between the sidebar nav and the Access Control panel so
+// separately) - shared between the sidebar nav and the Access Control panel so
 // the two never drift out of sync.
 const ALL_TABS = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
@@ -689,13 +689,13 @@ const ALL_TABS = [
 // ---------- QUOTATION ----------
 // Machine-hour-rate master list (the dropdown in the MHR section). Seeded with
 // three common machines; rates start blank so nothing is quoted with a made-up
-// number â€” fill them in once via "Manage machines" and they're remembered.
+// number - fill them in once via "Manage machines" and they're remembered.
 const DEFAULT_QUOTATION_MACHINES = [
   { id: "m-cnc", name: "CNC Machine", rate: "" },
   { id: "m-5axis", name: "5 Axis Machine", rate: "" },
   { id: "m-3axis", name: "3 Axis Machine", rate: "" },
 ];
-// Timeline tags (Plan / Design / Work â€¦) â€” managed through "Manage Timeline".
+// Timeline tags (Plan / Design / Work -) - managed through "Manage Timeline".
 const DEFAULT_TIMELINE_TAGS = [
   { id: "t-plan", name: "Plan" },
   { id: "t-design", name: "Design" },
@@ -708,8 +708,8 @@ const blankQuotation = () => ({
   date: todayISO(),
   mockupNotes: "",
   ownership: "",
-  designCost: "", // legacy single design cost â€” superseded by designCosts rows below
-  designCosts: [{ id: uid(), projectId: "", partId: "", hours: "", rate: "", cost: "" }], // { id, projectId, partId, hours, rate (â‚¹/hr), cost = hours Ã— rate }
+  designCost: "", // legacy single design cost - superseded by designCosts rows below
+  designCosts: [{ id: uid(), projectId: "", partId: "", hours: "", rate: "", cost: "" }], // { id, projectId, partId, hours, rate (-/hr), cost = hours - rate }
   materials: [], // { id, itemId, name, unit, qty, unitCost }
   mhr: [],       // { id, machineId, name, hours, rate }
   labour: [],    // { id, srcId?, employeeId, employeeName, hours, shiftType, cost, date }
@@ -717,16 +717,16 @@ const blankQuotation = () => ({
   partBilling: [{ id: uid(), projectId: "", partId: "", part: "", amount: "" }],
   showSeal: false,       // company seal appears on the PDF only when ticked
   showSignatures: false, // approval signatures appear on the PDF only when ticked
-  overheadPct: "",       // internal only â€” typed fresh for each quotation
-  gstType: "cgst_sgst",  // "cgst_sgst" | "igst" | "none" â€” rates are entered by hand
+  overheadPct: "",       // internal only - typed fresh for each quotation
+  gstType: "cgst_sgst",  // "cgst_sgst" | "igst" | "none" - rates are entered by hand
   sgstRate: "", cgstRate: "", igstRate: "",
   timeline: [], // { id, tagId, tag, from, to }
-  signatoryCount: 1, // 1 = right Â· 2 = left + right Â· 3 = left + middle + right
+  signatoryCount: 1, // 1 = right - 2 = left + right - 3 = left + middle + right
   signatories: [0, 1, 2].map(() => ({ employeeId: "", name: "", designation: "" })),
   terms: [{ id: uid(), text: "" }],
 });
 
-// Design cost for one part = hours Ã— rate per hour (blank until at least one is entered).
+// Design cost for one part = hours - rate per hour (blank until at least one is entered).
 const designCostFrom = (hours, rate) => {
   if (!hours && !rate) return "";
   return String(Math.round(Number(hours || 0) * Number(rate || 0) * 100) / 100);
@@ -751,7 +751,7 @@ function quotationTotals(q) {
 }
 
 // Whole days between two ISO dates, counting BOTH the From and the To day
-// (1 Dec â†’ 5 Dec = 5 days; same day = 1). Done in UTC so DST/timezones can't shift it.
+// (1 Dec - 5 Dec = 5 days; same day = 1). Done in UTC so DST/timezones can't shift it.
 function daysInclusive(from, to) {
   const f = String(from || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
   const t = String(to || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -759,7 +759,7 @@ function daysInclusive(from, to) {
   const ms = Date.UTC(+t[1], +t[2] - 1, +t[3]) - Date.UTC(+f[1], +f[2] - 1, +f[3]);
   return ms < 0 ? 0 : Math.round(ms / 86400000) + 1;
 }
-const dayLabel = (n) => (n ? `${n} day${n === 1 ? "" : "s"}` : "â€”");
+const dayLabel = (n) => (n ? `${n} day${n === 1 ? "" : "s"}` : "\u2014");
 
 // Part IDs must be unique within a table. Returns the set of normalised IDs
 // (trimmed, case-insensitive) that appear more than once.
@@ -826,7 +826,7 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
       showSignatures: row.showSignatures ?? true,
       signatoryCount: row.signatoryCount || 1,
       signatories: [0, 1, 2].map((i) => (row.signatories && row.signatories[i]) || b.signatories[i]),
-      // Quotations saved before design cost became a table carry one lump sum â€” keep it as a first row.
+      // Quotations saved before design cost became a table carry one lump sum - keep it as a first row.
       designCosts: row.designCosts?.length
         ? row.designCosts
         : Number(row.designCost) ? [{ id: uid(), projectId: "", partId: "", cost: String(row.designCost) }] : b.designCosts,
@@ -892,7 +892,7 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
   };
 
   // ----- Labour (pulled from the Employee Master Data tab) -----
-  // Hourly rate = monthly salary Ã· 30 days Ã· 8 hours â€” the same Ã·30 per-day
+  // Hourly rate = monthly salary - 30 days - 8 hours - the same -30 per-day
   // convention Payroll uses. The cost auto-fills from hours but stays editable.
   const hourlyRateOf = (emp) => (emp ? Number(emp.salary || 0) / 30 / 8 : 0);
   const labEmp = employees.find((e) => e.id === labForm.employeeId);
@@ -952,7 +952,7 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
   };
   const projectLabel = (name) => {
     const o = orders.find((x) => x.name === name);
-    return o && o.client ? `${name} â€” ${o.client}` : name;
+    return o && o.client ? `${name} \u2014 ${o.client}` : name;
   };
   const removeRow = (key, id) => setForm({ ...form, [key]: form[key].length > 1 ? form[key].filter((r) => r.id !== id) : form[key] });
 
@@ -984,13 +984,13 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
     <div className="space-y-4">
       <div>
         <h2 className="font-bold text-lg text-neutral-900">Quotation</h2>
-        <p className="text-xs text-neutral-400 mt-0.5">Prepare a project quotation â€” pre-order requirement, design files and costing (design, material from Inventory, machine hours).</p>
+        <p className="text-xs text-neutral-400 mt-0.5">Prepare a project quotation &#x2014; pre-order requirement, design files and costing (design, material from Inventory, machine hours).</p>
       </div>
       <div className="flex justify-end">
         <AddButton onClick={openAdd} text="New Quotation" />
       </div>
       <Table
-        emptyMsg="No quotations yet. Click â€œNew Quotationâ€ to start one."
+        emptyMsg="No quotations yet. Click &#x201C;New Quotation&#x201D; to start one."
         columns={[
           { key: "projectId", label: "Internal Quotation ID", render: (r) => <span className="font-semibold">{r.projectId}</span> },
           { key: "date", label: "Date", render: (r) => formatDateDMY(r.date) },
@@ -1024,7 +1024,7 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
       {open && (
         <Modal title={editingId ? "Edit Quotation" : "New Quotation"} onClose={() => setOpen(false)} wide>
           <div className="space-y-4">
-            {/* 1 â€” Internal Quotation ID */}
+            {/* 1 - Internal Quotation ID */}
             <QuotationSection number="1" title="Internal Quotation ID">
               <div className="grid grid-cols-3 gap-3">
                 <div className="col-span-2">
@@ -1044,17 +1044,17 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
               </div>
             </QuotationSection>
 
-            {/* 2 â€” Pre-order Requirement */}
-            <QuotationSection number="2" title="Pre-order Requirement" subtitle="Mockup, Ownership and Design â€” attach files with the + button (CAD files or PDF).">
+            {/* 2 - Pre-order Requirement */}
+            <QuotationSection number="2" title="Pre-order Requirement" subtitle="Mockup, Ownership and Design &#x2014; attach files with the + button (CAD files or PDF).">
               <div className="space-y-4">
                 <div>
                   <h5 className="text-sm font-semibold text-neutral-700 mb-1">Mockup</h5>
-                  <Field label="Mockup requirements â€” product dimensions and all details">
+                  <Field label="Mockup requirements &#x2014; product dimensions and all details">
                     <textarea
                       className={`${inputCls} min-h-[180px] resize-y`}
                       value={form.mockupNotes}
                       onChange={(e) => setForm({ ...form, mockupNotes: e.target.value })}
-                      placeholder="Product dimensions (L Ã— W Ã— H), material, finish, tolerances, quantity, special instructionsâ€¦"
+                      placeholder="Product dimensions (L &#xD7; W &#xD7; H), material, finish, tolerances, quantity, special instructions&#x2026;"
                     />
                   </Field>
                   <div className="mt-2">
@@ -1101,26 +1101,26 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                     recordId={`${activeId}-design`}
                     label="Design files (CAD or PDF)"
                     accept={DESIGN_FILE_ACCEPT}
-                    emptyText="No design files attached yet â€” attach CAD files (DWG, DXF, STEP, IGES, STLâ€¦) or PDF."
+                    emptyText="No design files attached yet &#x2014; attach CAD files (DWG, DXF, STEP, IGES, STL&#x2026;) or PDF."
                     sizeHint="compress the file or share a smaller export"
                   />
                 </div>
               </div>
             </QuotationSection>
 
-            {/* 3 â€” Costing */}
+            {/* 3 - Costing */}
             <QuotationSection number="3" title="Costing" subtitle="Design cost + material cost (from Inventory) + machine hour running cost.">
               <div className="space-y-5">
-                {/* Design cost â€” one row per part; Quotation ID comes from the Internal Quotation ID in section 1 */}
+                {/* Design cost - one row per part; Quotation ID comes from the Internal Quotation ID in section 1 */}
                 <div>
-                  <h5 className="text-sm font-semibold text-neutral-700 mb-2">Design Cost â€” 3D design done by the company</h5>
+                  <h5 className="text-sm font-semibold text-neutral-700 mb-2">Design Cost &#x2014; 3D design done by the company</h5>
                   <div className="space-y-2">
                     <div className="grid grid-cols-12 gap-2 text-[11px] font-semibold text-neutral-500 uppercase px-1">
                       <span className="col-span-3">Quotation ID</span>
                       <span className="col-span-2">Part ID</span>
                       <span className="col-span-2">Hrs</span>
-                      <span className="col-span-2">Rate / Hr (â‚¹)</span>
-                      <span className="col-span-2">Design Cost (â‚¹)</span>
+                      <span className="col-span-2">Rate / Hr (&#x20B9;)</span>
+                      <span className="col-span-2">Design Cost (&#x20B9;)</span>
                       <span className="col-span-1"></span>
                     </div>
                     {form.designCosts.map((d) => (
@@ -1139,13 +1139,13 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                         </div>
                         <input className={`${inputCls} col-span-2`} type="number" min="0" step="0.01" placeholder="Hrs" value={d.hours || ""}
                           onChange={(e) => updateRow("designCosts", d.id, { hours: e.target.value, cost: designCostFrom(e.target.value, d.rate) })} />
-                        <input className={`${inputCls} col-span-2`} type="number" min="0" step="0.01" placeholder="â‚¹ / hr" value={d.rate || ""}
+                        <input className={`${inputCls} col-span-2`} type="number" min="0" step="0.01" placeholder="&#x20B9; / hr" value={d.rate || ""}
                           onChange={(e) => updateRow("designCosts", d.id, { rate: e.target.value, cost: designCostFrom(d.hours, e.target.value) })} />
                         {d.hours || d.rate ? (
                           <div className={`${inputCls} col-span-2 bg-neutral-50 font-semibold text-neutral-800 flex items-center`}>{fmt(d.cost)}</div>
                         ) : (
                           // Rows saved before Hrs / Rate existed (or typed as a lump sum) stay editable until hours or rate is entered.
-                          <input className={`${inputCls} col-span-2`} type="number" min="0" placeholder="â‚¹ Design cost" value={d.cost || ""} onChange={(e) => updateRow("designCosts", d.id, { cost: e.target.value })} />
+                          <input className={`${inputCls} col-span-2`} type="number" min="0" placeholder="&#x20B9; Design cost" value={d.cost || ""} onChange={(e) => updateRow("designCosts", d.id, { cost: e.target.value })} />
                         )}
                         <div className="col-span-1 flex justify-center">
                           {form.designCosts.length > 1 && (
@@ -1165,7 +1165,7 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
 
                 {/* Material cost */}
                 <div className="border-t border-neutral-100 pt-3">
-                  <h5 className="text-sm font-semibold text-neutral-700 mb-2">Material Cost â€” from Inventory</h5>
+                  <h5 className="text-sm font-semibold text-neutral-700 mb-2">Material Cost &#x2014; from Inventory</h5>
                   {form.materials.length > 0 && (
                     <div className="border border-neutral-200 rounded-lg overflow-hidden mb-2">
                       <table className="w-full text-sm">
@@ -1206,12 +1206,12 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                       value={matPick.itemId}
                       onChange={(e) => setMatPick({ ...matPick, itemId: e.target.value })}
                     >
-                      <option value="">â€” select material from Inventory â€”</option>
+                      <option value="">&#x2014; select material from Inventory &#x2014;</option>
                       {[...inventory]
                         .sort((a, b) => (a.name || "").localeCompare(b.name || ""))
                         .map((i) => (
                           <option key={i.id} value={i.id}>
-                            {i.name}{i.category ? ` (${i.category})` : ""} â€” {fmt(i.unitCost)}/{i.unit || "unit"}
+                            {i.name}{i.category ? ` (${i.category})` : ""} &#x2014; {fmt(i.unitCost)}/{i.unit || "unit"}
                           </option>
                         ))}
                     </select>
@@ -1224,7 +1224,7 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                       onChange={(e) => setMatPick({ ...matPick, qty: e.target.value })}
                     />
                     <span className="text-xs text-neutral-500 w-24 text-right shrink-0">
-                      {pickedItem && Number(matPick.qty) ? fmt(Number(matPick.qty) * Number(pickedItem.unitCost || 0)) : "â€”"}
+                      {pickedItem && Number(matPick.qty) ? fmt(Number(matPick.qty) * Number(pickedItem.unitCost || 0)) : "\u2014"}
                     </span>
                     <button
                       onClick={addMaterial}
@@ -1250,7 +1250,7 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
 
                   {showMachines && (
                     <div className="border border-neutral-200 rounded-lg p-3 mb-3 bg-neutral-50 space-y-2">
-                      <p className="text-xs text-neutral-500">Your machine list â€” appears in the dropdown below. Set the hourly rate (â‚¹/hr) once; it pre-fills each time.</p>
+                      <p className="text-xs text-neutral-500">Your machine list &#x2014; appears in the dropdown below. Set the hourly rate (&#x20B9;/hr) once; it pre-fills each time.</p>
                       {machines.map((m) => (
                         <div key={m.id} className="flex gap-2 items-center">
                           <span className="flex-1 text-sm">{m.name}</span>
@@ -1258,7 +1258,7 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                             type="number"
                             min="0"
                             className={`${inputCls} w-32`}
-                            placeholder="â‚¹ / hour"
+                            placeholder="&#x20B9; / hour"
                             value={m.rate}
                             onChange={(e) => setMachines(machines.map((x) => (x.id === m.id ? { ...x, rate: e.target.value } : x)))}
                           />
@@ -1282,7 +1282,7 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                           type="number"
                           min="0"
                           className={`${inputCls} w-32`}
-                          placeholder="â‚¹ / hour"
+                          placeholder="&#x20B9; / hour"
                           value={newMachine.rate}
                           onChange={(e) => setNewMachine({ ...newMachine, rate: e.target.value })}
                         />
@@ -1336,7 +1336,7 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                         setMhrPick({ ...mhrPick, machineId: e.target.value, rate: m ? String(m.rate || "") : "" });
                       }}
                     >
-                      <option value="">â€” select machine â€”</option>
+                      <option value="">&#x2014; select machine &#x2014;</option>
                       {machines.map((m) => (
                         <option key={m.id} value={m.id}>{m.name}</option>
                       ))}
@@ -1353,12 +1353,12 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                       type="number"
                       min="0"
                       className={`${inputCls} w-28`}
-                      placeholder="â‚¹ / hour"
+                      placeholder="&#x20B9; / hour"
                       value={mhrPick.rate}
                       onChange={(e) => setMhrPick({ ...mhrPick, rate: e.target.value })}
                     />
                     <span className="text-xs text-neutral-500 w-20 text-right shrink-0">
-                      {Number(mhrPick.hours) && Number(mhrPick.rate) ? fmt(Number(mhrPick.hours) * Number(mhrPick.rate)) : "â€”"}
+                      {Number(mhrPick.hours) && Number(mhrPick.rate) ? fmt(Number(mhrPick.hours) * Number(mhrPick.rate)) : "\u2014"}
                     </span>
                     <button
                       onClick={addMhr}
@@ -1372,9 +1372,9 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                   <div className="text-right text-sm mt-1">MHR total: <span className="font-bold">{fmt(totals.mhr)}</span></div>
                 </div>
 
-                {/* Labour â€” from Employee Master Data */}
+                {/* Labour - from Employee Master Data */}
                 <div className="border-t border-neutral-100 pt-3">
-                  <h5 className="text-sm font-semibold text-neutral-700 mb-2">Labour Costs â€” from Employee Master Data</h5>
+                  <h5 className="text-sm font-semibold text-neutral-700 mb-2">Labour Costs &#x2014; from Employee Master Data</h5>
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-3">
                     <div className="bg-neutral-50 border border-neutral-200 rounded-lg p-2.5"><div className="text-[10px] font-semibold text-neutral-400 uppercase">GS Hours</div><div className="text-sm font-bold text-neutral-800">{labGs.hours}</div></div>
                     <div className="bg-neutral-50 border border-neutral-200 rounded-lg p-2.5"><div className="text-[10px] font-semibold text-neutral-400 uppercase">GS Cost</div><div className="text-sm font-bold text-neutral-800">{fmt(labGs.cost)}</div></div>
@@ -1398,7 +1398,7 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                           {form.labour.map((l) => (
                             <tr key={l.id} className="border-t border-neutral-100">
                               <td className="px-3 py-1.5">{l.employeeName}</td>
-                              <td className="px-3 py-1.5 text-right">{l.hours || "â€”"}</td>
+                              <td className="px-3 py-1.5 text-right">{l.hours || "\u2014"}</td>
                               <td className="px-3 py-1.5"><Pill tone={l.shiftType === "OT" ? "amber" : "gray"}>{l.shiftType === "OT" ? "OT" : "GS"}</Pill></td>
                               <td className="px-3 py-1.5 text-right">{fmt(l.cost)}</td>
                               <td className="px-3 py-1.5">{formatDateDMY(l.date)}</td>
@@ -1415,9 +1415,9 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                   )}
                   <div className="grid grid-cols-12 gap-1.5 items-center bg-neutral-50 border border-neutral-200 rounded-lg p-2">
                     <select className={`${inputCls} col-span-3 px-2`} value={labForm.employeeId} onChange={(e) => updateLabForm({ employeeId: e.target.value })}>
-                      <option value="">â€” select employee â€”</option>
+                      <option value="">&#x2014; select employee &#x2014;</option>
                       {employees.map((e) => (
-                        <option key={e.id} value={e.id}>{e.name}{e.role ? ` Â· ${e.role}` : ""}</option>
+                        <option key={e.id} value={e.id}>{e.name}{e.role ? ` \u00B7 ${e.role}` : ""}</option>
                       ))}
                     </select>
                     <input className={`${inputCls} col-span-2 px-2`} type="number" min="0" placeholder="Hours" value={labForm.hours} onChange={(e) => updateLabForm({ hours: e.target.value })} />
@@ -1425,18 +1425,18 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                       <option value="GS">GS (General Shift)</option>
                       <option value="OT">OT (Overtime)</option>
                     </select>
-                    <input className={`${inputCls} col-span-2 px-2`} type="number" min="0" placeholder="â‚¹ Cost" value={labForm.cost} onChange={(e) => setLabForm({ ...labForm, cost: e.target.value })} />
+                    <input className={`${inputCls} col-span-2 px-2`} type="number" min="0" placeholder="&#x20B9; Cost" value={labForm.cost} onChange={(e) => setLabForm({ ...labForm, cost: e.target.value })} />
                     <input className={`${inputCls} col-span-2 px-2`} type="date" value={labForm.date} onChange={(e) => setLabForm({ ...labForm, date: e.target.value })} />
                     <button onClick={addLabour} disabled={!labForm.employeeId || !labForm.cost} className="col-span-1 text-red-600 hover:text-red-700 disabled:opacity-30 flex justify-center" title="Add labour entry">
                       <Plus size={16} />
                     </button>
                   </div>
                   {labEmp ? (
-                    <p className="text-[11px] text-neutral-400 mt-1.5">{labEmp.name}: monthly salary {fmt(labEmp.salary)} â†’ {fmt(hourlyRateOf(labEmp))}/hour (salary Ã· 30 days Ã· 8 hrs). Cost fills in from the hours â€” you can still edit it.</p>
+                    <p className="text-[11px] text-neutral-400 mt-1.5">{labEmp.name}: monthly salary {fmt(labEmp.salary)} &#x2192; {fmt(hourlyRateOf(labEmp))}/hour (salary &#xF7; 30 days &#xF7; 8 hrs). Cost fills in from the hours &#x2014; you can still edit it.</p>
                   ) : (
-                    <p className="text-[11px] text-neutral-400 mt-1.5">Pick an employee â€” the cost is worked out from the monthly salary in Employee Master Data.</p>
+                    <p className="text-[11px] text-neutral-400 mt-1.5">Pick an employee &#x2014; the cost is worked out from the monthly salary in Employee Master Data.</p>
                   )}
-                  {employees.length === 0 && <p className="text-[11px] text-neutral-400 mt-1">No employees added yet â€” add some in Employee Master Data first.</p>}
+                  {employees.length === 0 && <p className="text-[11px] text-neutral-400 mt-1">No employees added yet &#x2014; add some in Employee Master Data first.</p>}
                   <div className="text-right text-sm mt-1">Labour total: <span className="font-bold">{fmt(totals.labour)}</span></div>
                 </div>
 
@@ -1451,13 +1451,13 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                           className={`${inputCls} flex-1 min-h-[70px] resize-y`}
                           value={o.text}
                           onChange={(e) => updateRow("outsourcing", o.id, { text: e.target.value })}
-                          placeholder="Describe the outsourcing requirementâ€¦"
+                          placeholder="Describe the outsourcing requirement&#x2026;"
                         />
                         <input
                           className={`${inputCls} w-36`}
                           type="number"
                           min="0"
-                          placeholder="â‚¹ Cost"
+                          placeholder="&#x20B9; Cost"
                           value={o.cost || ""}
                           onChange={(e) => updateRow("outsourcing", o.id, { cost: e.target.value })}
                         />
@@ -1494,8 +1494,8 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
               </div>
             </QuotationSection>
 
-            {/* 4 â€” Part-wise Billing Amount */}
-            <QuotationSection number="4" title="Part-wise Billing Amount" subtitle="Quotation ID (from the Internal Quotation ID in 1), Part ID, Part Name and Amount â€” use + to add more parts.">
+            {/* 4 - Part-wise Billing Amount */}
+            <QuotationSection number="4" title="Part-wise Billing Amount" subtitle="Quotation ID (from the Internal Quotation ID in 1), Part ID, Part Name and Amount &#x2014; use + to add more parts.">
               <div className="space-y-2">
                 <div className="grid grid-cols-12 gap-2 text-[11px] font-semibold text-neutral-500 uppercase px-1">
                   <span className="col-span-3">Quotation ID</span>
@@ -1519,7 +1519,7 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                       {dupBilling.has(partKey(p.partId)) && <span className="text-[11px] text-red-600">Already used</span>}
                     </div>
                     <input className={`${inputCls} col-span-4`} placeholder="Part name" value={p.part || ""} onChange={(e) => updateRow("partBilling", p.id, { part: e.target.value })} />
-                    <input className={`${inputCls} col-span-2`} type="number" min="0" placeholder="â‚¹ Amount" value={p.amount || ""} onChange={(e) => updateRow("partBilling", p.id, { amount: e.target.value })} />
+                    <input className={`${inputCls} col-span-2`} type="number" min="0" placeholder="&#x20B9; Amount" value={p.amount || ""} onChange={(e) => updateRow("partBilling", p.id, { amount: e.target.value })} />
                     <div className="col-span-1 flex justify-center">
                       {form.partBilling.length > 1 && (
                         <button onClick={() => removeRow("partBilling", p.id)} className="text-neutral-300 hover:text-red-600" title="Remove"><Trash2 size={15} /></button>
@@ -1534,7 +1534,7 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                   <div className="text-sm">Total billing amount: <span className="font-bold">{fmt(totals.billing)}</span></div>
                 </div>
 
-                {/* GST â€” type and rates typed by hand */}
+                {/* GST - type and rates typed by hand */}
                 <div className="border-t border-neutral-200 pt-3 mt-2 space-y-2">
                   <div className="flex items-center gap-3 flex-wrap">
                     <span className="text-sm font-semibold text-neutral-700">GST</span>
@@ -1571,8 +1571,8 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
               </div>
             </QuotationSection>
 
-            {/* 5 â€” Timeline */}
-            <QuotationSection number="5" title="Timeline" subtitle="Add timeline stages (Plan, Design, Work â€¦) with From and To dates. Stages are managed with â€œManage Timelineâ€.">
+            {/* 5 - Timeline */}
+            <QuotationSection number="5" title="Timeline" subtitle="Add timeline stages (Plan, Design, Work &#x2026;) with From and To dates. Stages are managed with &#x201C;Manage Timeline&#x201D;.">
               <div className="space-y-3">
                 <div className="flex justify-end">
                   <button onClick={() => setShowTimelineTags(!showTimelineTags)} className="text-xs font-semibold text-red-600 hover:text-red-700">
@@ -1581,7 +1581,7 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                 </div>
                 {showTimelineTags && (
                   <div className="border border-neutral-200 rounded-lg p-3 bg-neutral-50 space-y-2">
-                    <p className="text-xs text-neutral-500">Timeline tags â€” these appear in the dropdown below.</p>
+                    <p className="text-xs text-neutral-500">Timeline tags &#x2014; these appear in the dropdown below.</p>
                     <div className="flex flex-wrap gap-2">
                       {timelineTags.map((t) => (
                         <span key={t.id} className="inline-flex items-center gap-1 bg-white border border-neutral-200 rounded-full pl-3 pr-2 py-1 text-sm">
@@ -1645,7 +1645,7 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                 <div className="grid grid-cols-12 gap-2 items-end bg-neutral-50 border border-neutral-200 rounded-lg p-2">
                   <div className="col-span-4">
                     <select className={`${inputCls} w-full`} value={tlPick.tagId} onChange={(e) => setTlPick({ ...tlPick, tagId: e.target.value })}>
-                      <option value="">â€” select stage â€”</option>
+                      <option value="">&#x2014; select stage &#x2014;</option>
                       {timelineTags.map((t) => (<option key={t.id} value={t.id}>{t.name}</option>))}
                     </select>
                   </div>
@@ -1666,14 +1666,14 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                     <Plus size={18} />
                   </button>
                 </div>
-                {tlBad && <p className="text-xs text-red-600">The â€œToâ€ date canâ€™t be before the â€œFromâ€ date.</p>}
+                {tlBad && <p className="text-xs text-red-600">The &#x201C;To&#x201D; date can&#x2019;t be before the &#x201C;From&#x201D; date.</p>}
                 {tlPick.from && tlPick.to && !tlBad && (
                   <p className="text-xs text-neutral-600">Duration: <span className="font-bold">{dayLabel(daysInclusive(tlPick.from, tlPick.to))}</span> <span className="text-neutral-400">(counting both the From and To dates)</span></p>
                 )}
               </div>
             </QuotationSection>
 
-            {/* 6 â€” Terms and Conditions */}
+            {/* 6 - Terms and Conditions */}
             <QuotationSection number="6" title="Terms and Conditions" subtitle="Use + to add another term.">
               <div className="space-y-2">
                 {form.terms.map((t, idx) => (
@@ -1696,7 +1696,7 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
               </div>
             </QuotationSection>
 
-            {/* Final Quote (what the customer pays) â€” production cost stays internal */}
+            {/* Final Quote (what the customer pays) - production cost stays internal */}
             <div className="border-2 border-red-200 bg-red-50 rounded-xl p-4">
               <div className="flex justify-between items-center flex-wrap gap-3">
                 <div>
@@ -1709,11 +1709,11 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
               </div>
               <div className="flex justify-between text-xs border-t border-red-200 mt-3 pt-2 text-neutral-500">
                 <span>Internal total production cost (not shown to the customer)</span>
-                <span className="font-semibold text-neutral-700">{fmt(totals.total)}{Number(form.overheadPct) > 0 ? ` Â· incl. overheads ${fmt(totals.costWithOverhead)}` : ""}</span>
+                <span className="font-semibold text-neutral-700">{fmt(totals.total)}{Number(form.overheadPct) > 0 ? ` \u00B7 incl. overheads ${fmt(totals.costWithOverhead)}` : ""}</span>
               </div>
             </div>
 
-            {/* Company seal â€” on demand */}
+            {/* Company seal - on demand */}
             <div className="border border-neutral-200 rounded-xl p-4 bg-white">
               <label className="flex items-center gap-2 cursor-pointer select-none">
                 <input type="checkbox" className="w-4 h-4 accent-red-600" checked={!!form.showSeal} onChange={(e) => setForm({ ...form, showSeal: e.target.checked })} />
@@ -1729,7 +1729,7 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
               )}
             </div>
 
-            {/* Approval signatures â€” on demand */}
+            {/* Approval signatures - on demand */}
             <div className="border border-neutral-200 rounded-xl p-4 bg-white">
               <label className="flex items-center gap-2 cursor-pointer select-none">
                 <input type="checkbox" className="w-4 h-4 accent-red-600" checked={!!form.showSignatures} onChange={(e) => setForm({ ...form, showSignatures: e.target.checked })} />
@@ -1756,10 +1756,10 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                 {form.signatories.slice(0, form.signatoryCount).map((sg, i) => (
                   <div key={i} className="w-56 text-center">
                     <select className={`${inputCls} w-full text-xs`} value={sg.employeeId} onChange={(e) => pickSignatory(i, e.target.value)}>
-                      <option value="">â€” select Authorised Signatory â€”</option>
+                      <option value="">&#x2014; select Authorised Signatory &#x2014;</option>
                       {employees
                         .filter((e) => e.workStatus === "Active" || e.id === sg.employeeId)
-                        .map((e) => (<option key={e.id} value={e.id}>{e.name}{e.role ? ` Â· ${e.role}` : ""}</option>))}
+                        .map((e) => (<option key={e.id} value={e.id}>{e.name}{e.role ? ` \u00B7 ${e.role}` : ""}</option>))}
                     </select>
                     <div className="h-12" />
                     <div className="border-t border-neutral-500 pt-1">
@@ -1769,7 +1769,7 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                   </div>
                 ))}
               </div>
-              {employees.length === 0 && <p className="text-[11px] text-neutral-400 mt-2">No employees added yet â€” add some in Employee Master Data first.</p>}
+              {employees.length === 0 && <p className="text-[11px] text-neutral-400 mt-2">No employees added yet &#x2014; add some in Employee Master Data first.</p>}
               </>)}
             </div>
 
@@ -1822,7 +1822,7 @@ function QuotationPrintLayout({ q, company, files, mode = "customer" }) {
 
   return (
     <>
-    {/* Footer repeats at the bottom of every printed page (fixed) â€” the table's tfoot reserves its space so content never runs under it. */}
+    {/* Footer repeats at the bottom of every printed page (fixed) - the table's tfoot reserves its space so content never runs under it. */}
     <div style={{ position: "fixed", left: 0, right: 0, bottom: 0, background: "#fff", padding: "0 24px" }}>
       <div style={{ borderTop: "2px solid #dc2626", paddingTop: 5, textAlign: "center", fontSize: 10, color: "#444" }}>
         1-8, Rajeshwari Nagar, kavalcheri Road, Thirumazhisai, Chennai - 600124
@@ -1835,11 +1835,11 @@ function QuotationPrintLayout({ q, company, files, mode = "customer" }) {
         <div>
           <h1 style={{ fontSize: 20, marginBottom: 2 }}>{company?.name || "Company"}</h1>
           <p style={{ fontSize: 12, color: "#666", margin: 0 }}>{company?.address}</p>
-          <p style={{ fontSize: 12, color: "#666", margin: 0 }}>GSTIN: {company?.gstin || "â€”"}</p>
+          <p style={{ fontSize: 12, color: "#666", margin: 0 }}>GSTIN: {company?.gstin || "\u2014"}</p>
         </div>
         <div style={{ textAlign: "right" }}>
           <h2 style={{ fontSize: 18, margin: 0 }}>{internal ? "INTERNAL COSTING SHEET" : "QUOTATION"}</h2>
-          {internal && <p style={{ fontSize: 11, color: "#dc2626", margin: 0, fontWeight: "bold" }}>Confidential â€” not for the customer</p>}
+          {internal && <p style={{ fontSize: 11, color: "#dc2626", margin: 0, fontWeight: "bold" }}>Confidential &#x2014; not for the customer</p>}
           <p style={{ fontSize: 12, margin: 0 }}>Internal Quotation ID: <strong>{q.projectId}</strong></p>
           <p style={{ fontSize: 12, margin: 0 }}>Date: {formatDateDMY(q.date)}</p>
         </div>
@@ -1847,8 +1847,8 @@ function QuotationPrintLayout({ q, company, files, mode = "customer" }) {
 
       <h3 style={h3}>Pre-order Requirement</h3>
       <p style={{ fontSize: 12, fontWeight: "bold", margin: "4px 0 2px" }}>Mockup requirements</p>
-      <p style={{ fontSize: 11, whiteSpace: "pre-wrap", margin: 0 }}>{q.mockupNotes || "â€”"}</p>
-      <p style={{ fontSize: 11, margin: "8px 0 2px" }}><strong>Ownership:</strong> {q.ownership || "â€”"}</p>
+      <p style={{ fontSize: 11, whiteSpace: "pre-wrap", margin: 0 }}>{q.mockupNotes || "\u2014"}</p>
+      <p style={{ fontSize: 11, margin: "8px 0 2px" }}><strong>Ownership:</strong> {q.ownership || "\u2014"}</p>
       {fileLine("Mockup files", files?.mockup)}
       {fileLine("Ownership documents", files?.ownership)}
       {fileLine("Design files", files?.design)}
@@ -1860,7 +1860,7 @@ function QuotationPrintLayout({ q, company, files, mode = "customer" }) {
         <thead><tr><th style={th}>Quotation ID</th><th style={th}>Part ID</th><th style={thr}>Hrs</th><th style={thr}>Rate / Hr</th><th style={thr}>Design Cost</th></tr></thead>
         <tbody>
           {designRows.map((d) => (
-            <tr key={d.id}><td style={td}>{q.projectId || "â€”"}</td><td style={td}>{d.partId || "â€”"}</td><td style={tdr}>{d.hours || "â€”"}</td><td style={tdr}>{d.rate ? fmt(d.rate) : "â€”"}</td><td style={tdr}>{fmt(d.cost)}</td></tr>
+            <tr key={d.id}><td style={td}>{q.projectId || "\u2014"}</td><td style={td}>{d.partId || "\u2014"}</td><td style={tdr}>{d.hours || "\u2014"}</td><td style={tdr}>{d.rate ? fmt(d.rate) : "\u2014"}</td><td style={tdr}>{fmt(d.cost)}</td></tr>
           ))}
           <tr style={{ fontWeight: "bold", color: "#dc2626" }}><td style={td} colSpan={4}>Design cost total</td><td style={tdr}>{fmt(t.design)}</td></tr>
         </tbody>
@@ -1903,7 +1903,7 @@ function QuotationPrintLayout({ q, company, files, mode = "customer" }) {
             <thead><tr><th style={th}>Employee</th><th style={thr}>Hours</th><th style={th}>Type</th><th style={th}>Date</th><th style={thr}>Cost</th></tr></thead>
             <tbody>
               {q.labour.map((l) => (
-                <tr key={l.id}><td style={td}>{l.employeeName}</td><td style={tdr}>{l.hours || "â€”"}</td><td style={td}>{l.shiftType === "OT" ? "OT" : "GS"}</td><td style={td}>{formatDateDMY(l.date)}</td><td style={tdr}>{fmt(l.cost)}</td></tr>
+                <tr key={l.id}><td style={td}>{l.employeeName}</td><td style={tdr}>{l.hours || "\u2014"}</td><td style={td}>{l.shiftType === "OT" ? "OT" : "GS"}</td><td style={td}>{formatDateDMY(l.date)}</td><td style={tdr}>{fmt(l.cost)}</td></tr>
               ))}
               <tr style={{ fontWeight: "bold", color: "#dc2626" }}><td style={td} colSpan={4}>Labour total</td><td style={tdr}>{fmt(t.labour)}</td></tr>
             </tbody>
@@ -1952,7 +1952,7 @@ function QuotationPrintLayout({ q, company, files, mode = "customer" }) {
             <thead><tr><th style={th}>Quotation ID</th><th style={th}>Part ID</th><th style={th}>Part Name</th><th style={thr}>Amount</th></tr></thead>
             <tbody>
               {parts.map((p) => (
-                <tr key={p.id}><td style={td}>{q.projectId || "â€”"}</td><td style={td}>{p.partId || "â€”"}</td><td style={td}>{p.part}</td><td style={tdr}>{fmt(p.amount)}</td></tr>
+                <tr key={p.id}><td style={td}>{q.projectId || "\u2014"}</td><td style={td}>{p.partId || "\u2014"}</td><td style={td}>{p.part}</td><td style={tdr}>{fmt(p.amount)}</td></tr>
               ))}
               <tr style={{ fontWeight: "bold", color: "#dc2626" }}><td style={td} colSpan={3}>Total billing amount</td><td style={tdr}>{fmt(t.billing)}</td></tr>
               {t.gstType === "cgst_sgst" && (<>
@@ -2003,7 +2003,7 @@ function QuotationPrintLayout({ q, company, files, mode = "customer" }) {
         </div>
         )}
 
-        {/* Approval signatures: 1 â†’ right Â· 2 â†’ left + right Â· 3 â†’ left + middle + right */}
+        {/* Approval signatures: 1 - right - 2 - left + right - 3 - left + middle + right */}
         {q.showSignatures !== false && (
         <div style={{ display: "flex", justifyContent: signCount === 1 ? "flex-end" : "space-between", marginTop: q.showSeal !== false ? 16 : 40 }}>
           {signers.map((sg, i) => (
@@ -2196,6 +2196,38 @@ export default function NovaOps() {
   useEffect(() => {
     if (!loading) saveList(KEYS.purchaseOrders, purchaseOrders);
   }, [purchaseOrders, loading]);
+  // Every Purchase Order gets a linked Vendor Payments record (payable). PO-owned fields
+  // (vendor, amount, date, PO no., items) always follow the PO; status, due date, project
+  // and installments stay under Vendor Payments' control. Deleting a PO removes its record
+  // (done in the Purchase Orders tab).
+  useEffect(() => {
+    if (loading) return;
+    setPayments((prev) => {
+      let changed = false;
+      const next = [...prev];
+      purchaseOrders.forEach((po) => {
+        if (!po.vendorName) return;
+        const synced = {
+          party: po.vendorName,
+          partyType: "Vendor",
+          type: "Payable",
+          amount: poGrandTotal(po),
+          date: po.date,
+          reference: po.poNumber,
+          poDetails: (po.items || []).filter((i) => i.description).map((i) => `${i.description} \u00D7 ${i.qty || 0} ${i.unit || ""}`.trim()).join("; "),
+        };
+        const idx = next.findIndex((p) => p.poId === po.id);
+        if (idx < 0) {
+          next.push({ id: uid(), ...synced, status: "Pending", orderRef: "", dueDate: "", installments: [], poId: po.id });
+          changed = true;
+        } else if (Object.keys(synced).some((k) => String(next[idx][k] ?? "") !== String(synced[k] ?? ""))) {
+          next[idx] = { ...next[idx], ...synced };
+          changed = true;
+        }
+      });
+      return changed ? next : prev;
+    });
+  }, [purchaseOrders, loading]);
   useEffect(() => {
     if (!loading) saveList(KEYS.whatsappRecipients, whatsappRecipients);
   }, [whatsappRecipients, loading]);
@@ -2239,7 +2271,7 @@ export default function NovaOps() {
   if (loading) {
     return (
       <div className="flex items-center justify-center h-96 text-neutral-400 gap-2">
-        <Loader2 className="animate-spin" size={18} /> Loading dashboardâ€¦
+        <Loader2 className="animate-spin" size={18} /> Loading dashboard&#x2026;
       </div>
     );
   }
@@ -2463,6 +2495,8 @@ export default function NovaOps() {
           <PurchaseOrderTab
             purchaseOrders={purchaseOrders}
             setPurchaseOrders={setPurchaseOrders}
+            payments={payments}
+            setPayments={setPayments}
             company={company}
             partyRegistrations={partyRegistrations}
             setPrintContent={setPrintContent}
@@ -2486,6 +2520,9 @@ export default function NovaOps() {
             payments={payments}
             setPayments={setPayments}
             partyType="Vendor"
+            purchaseOrders={purchaseOrders}
+            masters={inventoryMasters}
+            setMasters={setInventoryMasters}
             partyRegistrations={partyRegistrations}
             orders={orders}
             company={company}
@@ -2544,6 +2581,31 @@ export default function NovaOps() {
 }
 
 // ---------- OVERVIEW ----------
+function VendorDueAlertInline({ payments }) {
+  const rows = vendorDueSoon(payments, 5);
+  return rows.length ? <VendorDueAlert rows={rows} /> : null;
+}
+
+function VendorDueAlert({ rows }) {
+  return (
+    <div className="bg-white border border-amber-200 rounded-xl p-4">
+      <div className="flex items-center gap-2 text-amber-600 font-semibold text-sm mb-2">
+        <AlertTriangle size={16} /> Vendor bills due within 5 days
+      </div>
+      <ul className="text-sm text-neutral-700 space-y-1">
+        {rows.slice(0, 8).map((p) => (
+          <li key={p.id} className="flex justify-between gap-3">
+            <span>{p.party}{p.poId ? ` \u2014 ${p.reference}` : p.reference ? ` \u2014 ${p.reference}` : ""}</span>
+            <span className={p.daysLeft < 0 ? "text-red-600 font-semibold" : "text-neutral-500"}>
+              {p.daysLeft < 0 ? `Overdue by ${Math.abs(p.daysLeft)}d` : p.daysLeft === 0 ? "Due today" : `Due in ${p.daysLeft}d`} &#xB7; {fmt(p.amount)}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function Overview({ inventory, attendance, employees, finance, orders, payments }) {
   const stockValue = inventory.reduce(
     (s, i) => s + Number(i.quantity) * Number(i.unitCost || 0),
@@ -2567,6 +2629,9 @@ function Overview({ inventory, attendance, employees, finance, orders, payments 
     (o) => o.status !== "Delivered" && o.status !== "Cancelled"
   ).length;
   const pendingPayable = payments
+    .filter((p) => p.type === "Payable" && p.status !== "Paid")
+    .reduce((s, p) => s + Number(p.amount || 0), 0);
+  const vendorDue = vendorDueSoon(payments, 5);
   const pendingReceivable = payments
     .filter((p) => p.type === "Receivable" && clientPaymentStatus(p) !== "Paid")
     .reduce((s, p) => s + (Number(p.amount || 0) - paymentReceived(p)), 0);
@@ -2601,6 +2666,12 @@ function Overview({ inventory, attendance, employees, finance, orders, payments 
         <Card label="Payable pending" value={fmt(pendingPayable)} tone={pendingPayable ? "danger" : "good"} />
         <Card label="Receivable pending" value={fmt(pendingReceivable)} tone="good" sub="Balance outstanding" />
         <Card
+          label="Vendor bills due soon"
+          value={vendorDue.length}
+          tone={vendorDue.length ? "danger" : "good"}
+          sub={vendorDue.length ? "Within 5 days or overdue" : "None due soon"}
+        />
+        <Card
           label="Invoices due soon"
           value={dueSoonInvoices.length}
           tone={dueSoonInvoices.length ? "danger" : "good"}
@@ -2616,15 +2687,17 @@ function Overview({ inventory, attendance, employees, finance, orders, payments 
           <ul className="text-sm text-neutral-700 space-y-1">
             {dueSoonInvoices.slice(0, 6).map((p) => (
               <li key={p.id} className="flex justify-between">
-                <span>{p.party}{p.orderRef ? ` â€” ${p.orderRef}` : ""} {p.liveStatus === "Partially Paid" && <span className="text-blue-600">(partial)</span>}</span>
+                <span>{p.party}{p.orderRef ? ` \u2014 ${p.orderRef}` : ""} {p.liveStatus === "Partially Paid" && <span className="text-blue-600">(partial)</span>}</span>
                 <span className={p.daysLeft < 0 ? "text-red-600 font-semibold" : "text-neutral-400"}>
-                  {p.daysLeft < 0 ? `Overdue by ${Math.abs(p.daysLeft)}d` : p.daysLeft === 0 ? "Due today" : `Due in ${p.daysLeft}d`} Â· {fmt(p.balance)} due
+                  {p.daysLeft < 0 ? `Overdue by ${Math.abs(p.daysLeft)}d` : p.daysLeft === 0 ? "Due today" : `Due in ${p.daysLeft}d`} &#xB7; {fmt(p.balance)} due
                 </span>
               </li>
             ))}
           </ul>
         </div>
       )}
+
+      {vendorDue.length > 0 && <VendorDueAlert rows={vendorDue} />}
 
       {lowStock.length > 0 && (
         <div className="bg-white border border-red-200 rounded-xl p-4">
@@ -2652,12 +2725,14 @@ function Overview({ inventory, attendance, employees, finance, orders, payments 
 // item-master fields: lastTxnDate/lastTxnType record the most recent import
 // row's Date + Purchase/Issue movement, and vendor/projectId trace where the
 // stock came from or went to. Running "quantity" is still the live stock
-// level â€” a Purchase adds to it, an Issue subtracts from it.
+// level - a Purchase adds to it, an Issue subtracts from it.
 // Dropdown lists behind the "Manage" buttons in the Add inventory item window.
 // Categories/units already used by existing items are offered automatically too.
 const DEFAULT_INVENTORY_MASTERS = {
   categories: [],
   units: ["pcs", "Kgs", "Litres", "Meters", "Box", "Set"],
+  // Vendor Payments: purposes for purchases that aren't tied to a project (consumables, office items-)
+  purposes: ["Consumables", "Office Supplies", "Maintenance & Repairs", "Housekeeping", "Utilities", "Other"],
 };
 
 const BLANK_ITEM = {
@@ -2667,9 +2742,9 @@ const BLANK_ITEM = {
 
 // ---- Inventory Excel import ----
 // Recognised header names per portal field (normalised: lowercased, letters/
-// digits only â€” so "Unit Cost", "unit_cost", "Purchase/Issue", "Project ID"
+// digits only - so "Unit Cost", "unit_cost", "Purchase/Issue", "Project ID"
 // all match). Any spreadsheet column that isn't in one of these lists is
-// simply never read â€” it's never mapped to a portal field in the first place.
+// simply never read - it's never mapped to a portal field in the first place.
 const INVENTORY_IMPORT_ALIASES = {
   material: ["material", "materialname", "itemname", "item", "product", "productname", "name", "description"],
   unit: ["unit", "uom", "units", "measure"],
@@ -2682,7 +2757,7 @@ const INVENTORY_IMPORT_ALIASES = {
   projectId: ["projectid", "project", "projectcode", "jobid", "job"],
   date: ["date", "txndate", "transactiondate", "entrydate"],
 };
-// Exact column order/labels the user's purchase team fills in â€” a stock-
+// Exact column order/labels the user's purchase team fills in - a stock-
 // ledger row per transaction (a Purchase in, or an Issue out), not a static
 // item master.
 const INVENTORY_TEMPLATE_COLUMNS = [
@@ -2703,18 +2778,18 @@ function excelCellToNumber(v) {
   return Number.isFinite(n) ? n : 0;
 }
 
-// Converts almost anything an Excel "Date" cell might contain â€” a real JS
+// Converts almost anything an Excel "Date" cell might contain - a real JS
 // Date (when the workbook is read with cellDates: true), a raw serial number
-// like 46327 (what you get WITHOUT cellDates â€” this is what was leaking
+// like 46327 (what you get WITHOUT cellDates - this is what was leaking
 // through as a nonsense date before), or a typed string in dd-mm-yyyy,
-// dd/mm/yyyy or yyyy-mm-dd â€” into one clean ISO "YYYY-MM-DD" string. Storage
+// dd/mm/yyyy or yyyy-mm-dd - into one clean ISO "YYYY-MM-DD" string. Storage
 // stays ISO throughout the app so it keeps working with <input type="date">;
 // formatDateDMY (below) is what converts ISO to dd-mm-yyyy for display.
 function excelCellToISODate(v) {
   if (v === "" || v === null || v === undefined) return "";
   if (v instanceof Date) {
     if (isNaN(v.getTime())) return "";
-    // Local getters (not toISOString) â€” SheetJS builds Dates at local time,
+    // Local getters (not toISOString) - SheetJS builds Dates at local time,
     // so UTC conversion would shift the day back in timezones ahead of UTC (IST).
     const p = (n) => String(n).padStart(2, "0");
     return `${v.getFullYear()}-${p(v.getMonth() + 1)}-${p(v.getDate())}`;
@@ -2735,12 +2810,12 @@ function excelCellToISODate(v) {
 }
 
 // Displays a stored ISO "YYYY-MM-DD" date as "DD-MM-YYYY" everywhere in the
-// UI/PDF â€” used only for display, never for storage.
+// UI/PDF - used only for display, never for storage.
 function formatDateDMY(iso) {
-  // Records imported earlier may hold a raw Excel serial (e.g. "46327") â€” convert on display.
+  // Records imported earlier may hold a raw Excel serial (e.g. "46327") - convert on display.
   if (/^\d{5}$/.test(String(iso || "").trim())) iso = excelCellToISODate(Number(iso));
   const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (!m) return iso ? String(iso) : "â€”";
+  if (!m) return iso ? String(iso) : "\u2014";
   return `${m[3]}-${m[2]}-${m[1]}`;
 }
 
@@ -2765,7 +2840,7 @@ function normalizePurchaseIssue(v) {
 // Reads an uploaded workbook (.xlsx/.xls/.csv) and maps it onto the portal's
 // inventory fields. Any column the portal doesn't recognise (e.g. "S.No") is
 // dropped automatically since it's never looked up. Rows missing the one
-// required portal field â€” Material â€” are omitted from the import rather than
+// required portal field - Material - are omitted from the import rather than
 // creating a blank/broken row.
 //
 // Each row is a stock-ledger transaction, not a snapshot of an item: a
@@ -2795,7 +2870,7 @@ async function parseInventoryExcelFile(file, existingItems) {
     Object.entries(row).forEach(([k, v]) => { normRow[normalizeHeader(k)] = v; });
 
     const material = String(getField(normRow, "material")).trim();
-    if (!material) { skipped += 1; return; } // required portal field missing â€” omit this row
+    if (!material) { skipped += 1; return; } // required portal field missing - omit this row
 
     const date = excelCellToISODate(getField(normRow, "date"));
     const stockgroup = String(getField(normRow, "stockgroup")).trim();
@@ -2843,8 +2918,8 @@ async function parseInventoryExcelFile(file, existingItems) {
 
 // Assigns each category a consistent color (same category always gets the
 // same one), purely so the product catalogue table has some visual variety
-// per row â€” mirrors the colored icon tiles in the reference design.
-// Units offered in the Material Request "Unit" dropdown â€” add more here
+// per row - mirrors the colored icon tiles in the reference design.
+// Units offered in the Material Request "Unit" dropdown - add more here
 // any time (e.g. "Sheets", "Rolls") as new material types come up.
 const UNIT_OPTIONS = ["Pcs", "Kg", "Litres", "Grams", "ML", "Meters", "Box", "Set"];
 
@@ -2982,7 +3057,7 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
   const projectNames = orders.map((o) => o.name).filter(Boolean);
   const projectLabel = (name) => {
     const o = orders.find((x) => x.name === name);
-    return o && o.client ? `${name} â€” ${o.client}` : name;
+    return o && o.client ? `${name} \u2014 ${o.client}` : name;
   };
   const withCurrent = (list, cur) => (cur && !list.includes(cur) ? [cur, ...list] : list); // keep a value whose source was since renamed/deleted
   const [importResult, setImportResult] = useState(null); // { added, updated, skipped, totalRows } | { error }
@@ -3035,7 +3110,7 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
     if (editingId) {
       setItems(items.map((i) => (i.id === editingId ? { ...i, ...form, id: editingId } : i)));
       // If this item was already sent to OpEx, keep that OpEx entry's cost/qty/name
-      // in sync â€” otherwise correcting quantity or unit cost here leaves the OpEx
+      // in sync - otherwise correcting quantity or unit cost here leaves the OpEx
       // entry frozen at the old, un-updated total.
       setEntries((prev) =>
         prev.map((e) =>
@@ -3201,7 +3276,7 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
           </button>
           <label className="inline-flex items-center gap-1.5 bg-white border border-neutral-300 hover:border-red-400 text-sm font-semibold px-4 py-2 rounded-full transition cursor-pointer">
             {importing ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}
-            {importing ? "Importingâ€¦" : "Import Excel"}
+            {importing ? "Importing\u2026" : "Import Excel"}
             <input type="file" accept=".xlsx,.xls,.csv" className="hidden" disabled={importing} onChange={handleImportFile} />
           </label>
           <button
@@ -3227,7 +3302,7 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
             <div className="flex items-start gap-2">
               <CheckCircle2 size={16} className="mt-0.5 shrink-0" />
               <span>
-                Import complete â€” {importResult.added} item{importResult.added === 1 ? "" : "s"} added, {importResult.updated} stock movement{importResult.updated === 1 ? "" : "s"} applied to existing items (matched by Material + Stockgroup)
+                Import complete &#x2014; {importResult.added} item{importResult.added === 1 ? "" : "s"} added, {importResult.updated} stock movement{importResult.updated === 1 ? "" : "s"} applied to existing items (matched by Material + Stockgroup)
                 {importResult.skipped > 0 && `, ${importResult.skipped} row${importResult.skipped === 1 ? "" : "s"} skipped (no material name)`}
                 {" "}out of {importResult.totalRows} row{importResult.totalRows === 1 ? "" : "s"} in the file.
               </span>
@@ -3252,20 +3327,20 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
           <div className="flex items-center gap-2 text-amber-700 font-semibold text-sm mb-1">
             <AlertTriangle size={16} /> Purchase requests from projects ({pendingRequests.length})
           </div>
-          <p className="text-[11px] text-amber-700/80 mb-2">Mark a request Ordered once the purchase is placed, then use Add to Inventory when the material arrives â€” the project is linked automatically.</p>
+          <p className="text-[11px] text-amber-700/80 mb-2">Mark a request Ordered once the purchase is placed, then use Add to Inventory when the material arrives &#x2014; the project is linked automatically.</p>
           <div className="space-y-1.5">
             {pendingRequests.map((r) => (
               <div key={r.id} className="flex items-center justify-between gap-3 flex-wrap bg-white border border-amber-100 rounded-lg px-3 py-2 text-sm">
                 <div>
                   <span className="font-semibold text-neutral-800">{r.itemName}</span>
-                  <span className="text-neutral-400"> Â· {r.qty}{r.unit ? ` ${r.unit}` : ""} needed</span>
-                  <span className="text-neutral-400"> Â· for {r.orderName}</span>
+                  <span className="text-neutral-400"> &#xB7; {r.qty}{r.unit ? ` ${r.unit}` : ""} needed</span>
+                  <span className="text-neutral-400"> &#xB7; for {r.orderName}</span>
                   {r.type && <span className="ml-2 text-[10px] font-semibold bg-neutral-100 text-neutral-600 rounded-full px-2 py-0.5">{r.type}</span>}
                   {r.priority === "Urgent" && <span className="ml-1 text-[10px] font-bold text-red-600">URGENT</span>}
                   {r.status === "Ordered" && <span className="ml-1 text-[10px] font-semibold bg-sky-100 text-sky-700 rounded-full px-2 py-0.5">Ordered{r.orderedDate ? ` ${formatDateDMY(r.orderedDate)}` : ""}</span>}
-                  {r.neededBy && <span className="text-neutral-400"> Â· needed by {formatDateDMY(r.neededBy)}</span>}
-                  {r.requestedBy && <span className="text-neutral-400"> Â· requested by {r.requestedBy}</span>}
-                  {r.note && <span className="text-neutral-400"> Â· "{r.note}"</span>}
+                  {r.neededBy && <span className="text-neutral-400"> &#xB7; needed by {formatDateDMY(r.neededBy)}</span>}
+                  {r.requestedBy && <span className="text-neutral-400"> &#xB7; requested by {r.requestedBy}</span>}
+                  {r.note && <span className="text-neutral-400"> &#xB7; "{r.note}"</span>}
                 </div>
                 <div className="flex items-center gap-3 shrink-0">
                   {r.status === "Pending" && (
@@ -3287,7 +3362,7 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
       )}
 
       <p className="text-xs text-neutral-400">
-        Tick "Send to OpEx" on any item to log it as an operating expense â€” its cost stays linked, so quantity or unit-cost corrections here update the OpEx entry too.
+        Tick "Send to OpEx" on any item to log it as an operating expense &#x2014; its cost stays linked, so quantity or unit-cost corrections here update the OpEx entry too.
       </p>
 
       <div className="flex flex-wrap gap-2">
@@ -3295,7 +3370,7 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
           <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" />
           <input
             className={`${inputCls} rounded-full pl-9 w-full`}
-            placeholder="Search material, vendor, project IDâ€¦"
+            placeholder="Search material, vendor, project ID&#x2026;"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -3371,13 +3446,13 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
                       </div>
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-neutral-600 whitespace-nowrap">{item.unit || "â€”"}</td>
-                  <td className="px-4 py-3 text-neutral-600 whitespace-nowrap">{item.category || "â€”"}</td>
+                  <td className="px-4 py-3 text-neutral-600 whitespace-nowrap">{item.unit || "\u2014"}</td>
+                  <td className="px-4 py-3 text-neutral-600 whitespace-nowrap">{item.category || "\u2014"}</td>
                   <td className="px-4 py-3 whitespace-nowrap">
                     {item.lastTxnType ? (
                       <Pill tone={item.lastTxnType === "Issue" ? "red" : item.lastTxnType === "Opening Balance" ? "blue" : "green"}>{item.lastTxnType}</Pill>
                     ) : (
-                      <span className="text-neutral-300">â€”</span>
+                      <span className="text-neutral-300">&#x2014;</span>
                     )}
                   </td>
                   <td className="px-4 py-3 text-right whitespace-nowrap">
@@ -3389,7 +3464,7 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
                   <td className="px-4 py-3 text-right font-semibold text-neutral-800 whitespace-nowrap">
                     {fmt(Number(item.quantity || 0) * Number(item.unitCost || 0))}
                   </td>
-                  <td className="px-4 py-3 text-neutral-600 whitespace-nowrap">{item.vendor || "â€”"}</td>
+                  <td className="px-4 py-3 text-neutral-600 whitespace-nowrap">{item.vendor || "\u2014"}</td>
                   <td className="px-4 py-3 whitespace-nowrap">
                     <Pill tone={status.tone}>{status.label}</Pill>
                   </td>
@@ -3416,7 +3491,7 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
                         Delete
                       </button>
                       {alreadySentToOpex ? (
-                        <span className="text-[11px] text-emerald-600 font-semibold">âœ“ OpEx</span>
+                        <span className="text-[11px] text-emerald-600 font-semibold">&#x2713; OpEx</span>
                       ) : (
                         <button onClick={() => sendToOpex(item)} className="text-[11px] font-semibold text-neutral-400 hover:text-red-600">
                           + OpEx
@@ -3475,19 +3550,19 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
                 <tbody>
                   {issueFiltered.length === 0 && (
                     <tr><td colSpan={8} className="px-4 py-10 text-center text-sm text-neutral-400">
-                      {issueRows.length === 0 ? "Nothing issued yet â€” add material to a project in Project Track Sheet and it will appear here." : "No issued material matches your search."}
+                      {issueRows.length === 0 ? "Nothing issued yet \u2014 add material to a project in Project Track Sheet and it will appear here." : "No issued material matches your search."}
                     </td></tr>
                   )}
                   {issueFiltered.map((r) => (
                     <tr key={r.id} className="border-t border-neutral-100">
                       <td className="px-4 py-2 whitespace-nowrap">{formatDateDMY(r.date)}</td>
-                      <td className="px-4 py-2">{r.itemName}{r.sku ? <span className="text-[11px] text-neutral-400"> Â· {r.sku}</span> : null}</td>
+                      <td className="px-4 py-2">{r.itemName}{r.sku ? <span className="text-[11px] text-neutral-400"> &#xB7; {r.sku}</span> : null}</td>
                       <td className="px-4 py-2">{r.unit}</td>
                       <td className="px-4 py-2 text-right">{r.qty}</td>
                       <td className="px-4 py-2 text-right">{fmt(r.unitCost)}</td>
                       <td className="px-4 py-2 text-right font-semibold">{fmt(r.cost)}</td>
-                      <td className="px-4 py-2 whitespace-nowrap text-neutral-500">{r.lotDate ? formatDateDMY(r.lotDate) : "â€”"}</td>
-                      <td className="px-4 py-2"><Pill tone="red">{r.projectId || "â€”"}</Pill></td>
+                      <td className="px-4 py-2 whitespace-nowrap text-neutral-500">{r.lotDate ? formatDateDMY(r.lotDate) : "\u2014"}</td>
+                      <td className="px-4 py-2"><Pill tone="red">{r.projectId || "\u2014"}</Pill></td>
                     </tr>
                   ))}
                 </tbody>
@@ -3499,7 +3574,7 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
 
       {open && (
         <Modal
-          title={editingId ? "Edit inventory item" : fulfillingRequestId ? "Add inventory item â€” fulfilling material request" : "Add inventory item"}
+          title={editingId ? "Edit inventory item" : fulfillingRequestId ? "Add inventory item \u2014 fulfilling material request" : "Add inventory item"}
           onClose={() => setOpen(false)}
         >
           <div className="grid grid-cols-2 gap-3">
@@ -3517,7 +3592,7 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
             <Field label="Reorder level">
               <input type="number" className={inputCls} value={form.reorderLevel} onChange={(e) => setForm({ ...form, reorderLevel: e.target.value })} />
             </Field>
-            <Field label="Unit cost (â‚¹)">
+            <Field label="Unit cost (&#x20B9;)">
               <input type="number" className={inputCls} value={form.unitCost} onChange={(e) => setForm({ ...form, unitCost: e.target.value })} />
             </Field>
             <Field label="Date">
@@ -3532,10 +3607,10 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
             </Field>
             <Field label="Vendor">
               <select className={inputCls} value={form.vendor || ""} onChange={(e) => setForm({ ...form, vendor: e.target.value })}>
-                <option value="">â€” select vendor â€”</option>
+                <option value="">&#x2014; select vendor &#x2014;</option>
                 {withCurrent(vendorNames, form.vendor).map((v) => (<option key={v} value={v}>{v}</option>))}
               </select>
-              {vendorNames.length === 0 && <span className="text-[11px] text-neutral-400">No vendors yet â€” add them in Client / Vendor Registration.</span>}
+              {vendorNames.length === 0 && <span className="text-[11px] text-neutral-400">No vendors yet &#x2014; add them in Client / Vendor Registration.</span>}
             </Field>
           </div>
           {activeId && <AttachmentsField recordId={activeId} label="Purchase bills" />}
@@ -3593,7 +3668,7 @@ function AssetsTab({ assets, setAssets, company, setPrintContent, setPrintTitle 
         (a) => a.id !== editingId && (a.assetId || "").trim().toLowerCase() === trimmedId.toLowerCase()
       );
       if (clash) {
-        setIdError(`Asset ID "${trimmedId}" is already assigned to another asset â€” use a different one.`);
+        setIdError(`Asset ID "${trimmedId}" is already assigned to another asset \u2014 use a different one.`);
         return;
       }
     }
@@ -3674,7 +3749,7 @@ function AssetsTab({ assets, setAssets, company, setPrintContent, setPrintTitle 
               return r.expiryDate ? (
                 <span>{r.expiryDate} {info && <Pill tone={info.tone}>{info.text}</Pill>}</span>
               ) : (
-                <span className="text-neutral-300">â€”</span>
+                <span className="text-neutral-300">&#x2014;</span>
               );
             },
           },
@@ -3712,7 +3787,7 @@ function AssetsTab({ assets, setAssets, company, setPrintContent, setPrintTitle 
               />
               {idError && <span className="text-xs text-red-600">{idError}</span>}
             </Field>
-            <Field label="Asset Value (â‚¹)">
+            <Field label="Asset Value (&#x20B9;)">
               <input type="number" className={inputCls} value={form.value} onChange={(e) => setForm({ ...form, value: e.target.value })} />
             </Field>
             <Field label="Purchase Date">
@@ -3735,7 +3810,7 @@ function AssetsTab({ assets, setAssets, company, setPrintContent, setPrintTitle 
 // ---------- ATTENDANCE ----------
 // Two separate permission slot systems, both shown in the same dropdown (grouped):
 // 9 one-hour slots covering the full work day, and 18 half-hour slots covering the
-// same day at finer granularity. Shown only in the dropdown below â€” not spelled
+// same day at finer granularity. Shown only in the dropdown below - not spelled
 // out in the HR policy text.
 const PERMISSION_SLOTS_HOURLY = [
   "09:00 AM - 10:00 AM", "10:00 AM - 11:00 AM", "11:00 AM - 12:00 PM", "12:00 PM - 01:00 PM",
@@ -3882,13 +3957,13 @@ function AttendanceTab({ records, setRecords, employees, company, setPrintConten
   const totalEmployees = employees.length;
   const markedNames = new Set(todaysRecords.map((r) => r.employeeName));
   const notMarkedNames = employees.filter((e) => !markedNames.has(e.name)).map((e) => e.name);
-  // "Absent" here means everyone not marked Present â€” CL/Half CL, ML, Half-day,
-  // and anyone not marked at all â€” matching how the Director/MD think of it.
+  // "Absent" here means everyone not marked Present - CL/Half CL, ML, Half-day,
+  // and anyone not marked at all - matching how the Director/MD think of it.
   const absentCount = totalEmployees - presentCount;
 
   const buildWhatsAppMessage = () => {
     const lines = [
-      `*${company.name} â€” Daily Attendance*`,
+      `*${company.name} \u2014 Daily Attendance*`,
       `Date: ${date}`,
       "",
       `Total No. of Employees: ${totalEmployees}`,
@@ -3902,7 +3977,7 @@ function AttendanceTab({ records, setRecords, employees, company, setPrintConten
     if (halfDayNames.length) lines.push(`Half-day: ${halfDayNames.join(", ")}`);
     if (notMarkedNames.length) lines.push(`Not marked: ${notMarkedNames.join(", ")}`);
     if (!clNames.length && !mlNames.length && !halfDayNames.length && !notMarkedNames.length) {
-      lines.push("None â€” full attendance today.");
+      lines.push("None \u2014 full attendance today.");
     }
     if (permissionRecords.length) {
       lines.push("", "*Permission:*");
@@ -3910,7 +3985,7 @@ function AttendanceTab({ records, setRecords, employees, company, setPrintConten
         lines.push(`${r.employeeName}${r.permissionSlot ? ` (${r.permissionSlot})` : ""}`);
       });
     }
-    lines.push("", "â€” Sent from Nova Attendance");
+    lines.push("", "\u2014 Sent from Nova Attendance");
     return lines.join("\n");
   };
 
@@ -3918,7 +3993,7 @@ function AttendanceTab({ records, setRecords, employees, company, setPrintConten
     let phone = formatPhone10(newRecipientPhone);
     // Guard: if someone pastes a number with the country code already on it
     // (e.g. "919876543210", 12 digits), formatPhone10 alone would keep the
-    // wrong leading digits â€” strip a leading "91" first when that happens.
+    // wrong leading digits - strip a leading "91" first when that happens.
     const rawDigits = newRecipientPhone.replace(/\D/g, "");
     if (rawDigits.length === 12 && rawDigits.startsWith("91")) phone = rawDigits.slice(2);
     if (!newRecipientName.trim()) return;
@@ -3939,7 +4014,7 @@ function AttendanceTab({ records, setRecords, employees, company, setPrintConten
     setWhatsappRecipients(whatsappRecipients.filter((r) => r.id !== id));
   };
 
-  // Real anchor link (not window.open in a click handler) â€” some browsers and
+  // Real anchor link (not window.open in a click handler) - some browsers and
   // sandboxed previews block script-triggered popups, but a genuine <a> the
   // user clicks directly is treated as normal navigation and is never blocked.
   const waLink = (phone) => `https://wa.me/91${phone}?text=${encodeURIComponent(buildWhatsAppMessage())}`;
@@ -3954,7 +4029,7 @@ function AttendanceTab({ records, setRecords, employees, company, setPrintConten
     const halfCL = yearRows.filter((r) => r.status === "Half CL").length;
     return {
       name: e.name,
-      cl: fullCL + halfCL * 0.5, // 2 Ã— Half CL counts as 1 CL against the 12/year quota
+      cl: fullCL + halfCL * 0.5, // 2 - Half CL counts as 1 CL against the 12/year quota
       halfCL,
       ml: yearRows.filter((r) => r.status === "ML").length,
       permission: monthRows.filter((r) => r.hasPermission).length,
@@ -4009,7 +4084,7 @@ function AttendanceTab({ records, setRecords, employees, company, setPrintConten
       {isFutureDate && (
         <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-2 text-xs text-red-700 flex items-center gap-2">
           <AlertTriangle size={14} className="shrink-0" />
-          <span><strong>{date}</strong> is a future date. Attendance can only be recorded for today or an earlier date â€” this entry will not be saved.</span>
+          <span><strong>{date}</strong> is a future date. Attendance can only be recorded for today or an earlier date &#x2014; this entry will not be saved.</span>
         </div>
       )}
 
@@ -4018,10 +4093,10 @@ function AttendanceTab({ records, setRecords, employees, company, setPrintConten
           <div className="text-sm font-semibold text-neutral-800 flex items-center gap-1.5">
             <MessageCircle size={15} className="text-emerald-600" /> Send today's summary via WhatsApp
           </div>
-          <span className="text-xs text-neutral-400">Total {totalEmployees} Â· Present {presentCount} Â· Absent {absentCount}</span>
+          <span className="text-xs text-neutral-400">Total {totalEmployees} &#xB7; Present {presentCount} &#xB7; Absent {absentCount}</span>
         </div>
         {whatsappRecipients.length === 0 ? (
-          <p className="text-xs text-neutral-400 mb-2">No recipients added yet â€” add the Director/MD's WhatsApp number below.</p>
+          <p className="text-xs text-neutral-400 mb-2">No recipients added yet &#x2014; add the Director/MD's WhatsApp number below.</p>
         ) : (
           <div className="flex flex-wrap gap-2 mb-3">
             {whatsappRecipients.map((r) => (
@@ -4065,7 +4140,7 @@ function AttendanceTab({ records, setRecords, employees, company, setPrintConten
 
       {isSunday(date) && (
         <div className="bg-neutral-100 border border-neutral-200 rounded-xl px-4 py-2 text-xs text-neutral-600">
-          <strong>Sunday â€” Weekly Holiday (H).</strong> Marked automatically in history/reports â€” no action needed unless someone actually worked, in which case mark them below.
+          <strong>Sunday &#x2014; Weekly Holiday (H).</strong> Marked automatically in history/reports &#x2014; no action needed unless someone actually worked, in which case mark them below.
         </div>
       )}
 
@@ -4080,7 +4155,7 @@ function AttendanceTab({ records, setRecords, employees, company, setPrintConten
               <div>
                 <div className="font-medium text-neutral-800 text-sm">{e.name}</div>
                 <div className="text-xs text-neutral-400">
-                  {e.role}{e.department ? ` Â· ${e.department}` : ""}{e.employeeId ? ` Â· ID: ${e.employeeId}` : ""}
+                  {e.role}{e.department ? ` \u00B7 ${e.department}` : ""}{e.employeeId ? ` \u00B7 ID: ${e.employeeId}` : ""}
                 </div>
               </div>
               <div className="flex items-center gap-1.5 flex-wrap">
@@ -4111,7 +4186,7 @@ function AttendanceTab({ records, setRecords, employees, company, setPrintConten
                       ? "bg-amber-400 text-white border-amber-400"
                       : "text-neutral-500 border-neutral-200 hover:bg-neutral-50"
                   }`}
-                  title="Permission is independent of the day's main status â€” both can be active together"
+                  title="Permission is independent of the day's main status &#x2014; both can be active together"
                 >
                   Permission
                 </button>
@@ -4132,13 +4207,13 @@ function AttendanceTab({ records, setRecords, employees, company, setPrintConten
 
       <div className="bg-white border border-neutral-200 rounded-xl p-4">
         <div className="text-sm font-semibold text-neutral-800 mb-2">
-          Leave usage â€” CL/ML for {usageYear}, Permission for {usageMonth}
+          Leave usage &#x2014; CL/ML for {usageYear}, Permission for {usageMonth}
         </div>
         <ul className="text-xs text-neutral-400 mb-3 space-y-0.5 list-disc pl-4">
-          <li>12 Casual Leave (CL) per year â€” no carryover to next year.</li>
-          <li>2 Ã— Half CL = 1 CL, counted against the same 12/year quota.</li>
-          <li>12 Medical Leave (ML) per year â€” no carryover to next year.</li>
-          <li>4 Permissions per month â€” no carryover to next month.</li>
+          <li>12 Casual Leave (CL) per year &#x2014; no carryover to next year.</li>
+          <li>2 &#xD7; Half CL = 1 CL, counted against the same 12/year quota.</li>
+          <li>12 Medical Leave (ML) per year &#x2014; no carryover to next year.</li>
+          <li>4 Permissions per month &#x2014; no carryover to next month.</li>
           <li>Sundays count as a weekly holiday (H) automatically.</li>
         </ul>
         <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
@@ -4292,7 +4367,7 @@ function ManageListModal({ title, items, onChange, protectedItem, nameOf = (x) =
   return (
     <Modal title={title} onClose={() => onChange(items, true)}>
       <div className="space-y-2">
-        {items.length === 0 && <p className="text-xs text-neutral-400">Nothing added yet â€” add your first entry below.</p>}
+        {items.length === 0 && <p className="text-xs text-neutral-400">Nothing added yet &#x2014; add your first entry below.</p>}
         {items.map((x, i) => (
           <div key={i} className="flex items-center justify-between bg-neutral-50 border border-neutral-200 rounded-lg px-3 py-2 text-sm">
             <span>{nameOf(x)}</span>
@@ -4329,7 +4404,7 @@ function MasterSelect({ label, value, onChange, options, onManage }) {
     <Field label={label}>
       <div className="flex gap-2">
         <select className={`${inputCls} flex-1`} value={value} onChange={(e) => onChange(e.target.value)}>
-          <option value="">â€” select â€”</option>
+          <option value="">&#x2014; select &#x2014;</option>
           {list.map((o) => <option key={o} value={o}>{o}</option>)}
         </select>
         <button type="button" onClick={onManage} className="text-xs font-semibold text-red-600 hover:text-red-700 border border-red-200 rounded-lg px-2.5 whitespace-nowrap">
@@ -4388,7 +4463,7 @@ function EmployeesTab({ employees, setEmployees, masters, setMasters, company, s
         (e) => e.id !== editingId && e.employeeId.trim().toLowerCase() === trimmedId.toLowerCase()
       );
       if (clash) {
-        setIdError(`Employee ID "${trimmedId}" is already assigned to another employee â€” use a different one.`);
+        setIdError(`Employee ID "${trimmedId}" is already assigned to another employee \u2014 use a different one.`);
         return;
       }
     }
@@ -4419,7 +4494,7 @@ function EmployeesTab({ employees, setEmployees, masters, setMasters, company, s
         <div>
           <h2 className="font-bold text-lg text-neutral-900">Employee Master Data</h2>
           <p className="text-xs text-neutral-400 mt-0.5">
-            Monthly payroll: {fmt(totalSalary)} Â· PF: {fmt(totalPF)} Â· ESI: {fmt(totalESI)}
+            Monthly payroll: {fmt(totalSalary)} &#xB7; PF: {fmt(totalPF)} &#xB7; ESI: {fmt(totalESI)}
           </p>
         </div>
         <div className="flex gap-2">
@@ -4489,7 +4564,7 @@ function EmployeesTab({ employees, setEmployees, masters, setMasters, company, s
                   onChange={(e) => setForm({ ...form, dob: sanitizeDateInput(e.target.value, form.dob) })} />
               </Field>
               <MasterSelect label="Blood group" value={form.bloodGroup} onChange={(v) => setForm({ ...form, bloodGroup: v })} options={m.bloodGroups} onManage={() => setManage("bloodGroups")} />
-              <Field label="Monthly salary (â‚¹)">
+              <Field label="Monthly salary (&#x20B9;)">
                 <input type="text" inputMode="numeric" className={inputCls} value={form.salary} placeholder="Up to 6 digits, e.g. 50000"
                   onChange={(e) => setForm({ ...form, salary: formatSalary(e.target.value) })} />
               </Field>
@@ -4520,7 +4595,7 @@ function EmployeesTab({ employees, setEmployees, masters, setMasters, company, s
               </Field>
               <Field label="State">
                 <select className={inputCls} value={form.state} onChange={(e) => setForm({ ...form, state: e.target.value })}>
-                  <option value="">â€” select state â€”</option>
+                  <option value="">&#x2014; select state &#x2014;</option>
                   {INDIAN_STATES.map((st) => <option key={st} value={st}>{st}</option>)}
                 </select>
               </Field>
@@ -4532,7 +4607,7 @@ function EmployeesTab({ employees, setEmployees, masters, setMasters, company, s
               </Field>
               <Field label="Marital status">
                 <select className={inputCls} value={form.maritalStatus} onChange={(e) => setForm({ ...form, maritalStatus: e.target.value })}>
-                  <option value="">â€” select â€”</option>
+                  <option value="">&#x2014; select &#x2014;</option>
                   <option>Single</option>
                   <option>Married</option>
                 </select>
@@ -4570,20 +4645,20 @@ function EmployeesTab({ employees, setEmployees, masters, setMasters, company, s
               <Field label="PF No.">
                 <input className={inputCls} value={form.pfNumber} onChange={(e) => setForm({ ...form, pfNumber: e.target.value })} />
               </Field>
-              <Field label="PF contribution (â‚¹/month)">
+              <Field label="PF contribution (&#x20B9;/month)">
                 <input type="number" className={inputCls} value={form.pfContribution} onChange={(e) => setForm({ ...form, pfContribution: e.target.value })} />
               </Field>
               <Field label="ESI No.">
                 <input className={inputCls} value={form.esiNumber} onChange={(e) => setForm({ ...form, esiNumber: e.target.value })} />
               </Field>
-              <Field label="ESI contribution (â‚¹/month)">
+              <Field label="ESI contribution (&#x20B9;/month)">
                 <input type="number" className={inputCls} value={form.esiContribution} onChange={(e) => setForm({ ...form, esiContribution: e.target.value })} />
               </Field>
               <Field label="PAN No.">
                 <input className={inputCls} value={form.pan} maxLength={10} placeholder="ABCDE1234F"
                   onChange={(e) => setForm({ ...form, pan: formatPanStrict(e.target.value) })} />
                 <span className="text-[11px] text-neutral-400">Format: 5 letters + 4 digits + 1 letter (e.g. ABCDE1234F).</span>
-                {form.pan && form.pan.length < 10 && <span className="text-xs text-amber-600">PAN must be exactly 10 characters â€” {10 - form.pan.length} more needed.</span>}
+                {form.pan && form.pan.length < 10 && <span className="text-xs text-amber-600">PAN must be exactly 10 characters &#x2014; {10 - form.pan.length} more needed.</span>}
               </Field>
               <Field label="Aadhaar No.">
                 <input className={inputCls} value={form.aadhaar} maxLength={14} placeholder="1234-5678-9012"
@@ -4655,17 +4730,17 @@ function PartyRegistrationPrintLayout({ reg, company }) {
       <table style={{ width: "100%", borderCollapse: "collapse", marginBottom: "14px" }}>
         <tbody>
           <tr><td style={labelCell}>{reg.partyType} Name</td><td style={cell} colSpan={3}>{reg.name}</td></tr>
-          <tr><td style={labelCell}>Registered Office Address</td><td style={cell} colSpan={3}>{reg.address || "â€”"}</td></tr>
-          <tr><td style={labelCell}>GSTIN No.</td><td style={cell}>{reg.gstin || "â€”"}</td><td style={labelCell}>MSME Status</td><td style={cell}>{reg.msmeStatus}</td></tr>
+          <tr><td style={labelCell}>Registered Office Address</td><td style={cell} colSpan={3}>{reg.address || "\u2014"}</td></tr>
+          <tr><td style={labelCell}>GSTIN No.</td><td style={cell}>{reg.gstin || "\u2014"}</td><td style={labelCell}>MSME Status</td><td style={cell}>{reg.msmeStatus}</td></tr>
         </tbody>
       </table>
 
       <div style={{ fontSize: "13px", fontWeight: "bold", margin: "12px 0 6px" }}>Bank Details</div>
       <table style={{ width: "100%", borderCollapse: "collapse", marginBottom: "14px" }}>
         <tbody>
-          <tr><td style={labelCell}>Beneficiary Name</td><td style={cell} colSpan={3}>{reg.beneficiaryName || "â€”"}</td></tr>
-          <tr><td style={labelCell}>Bank Name</td><td style={cell}>{reg.bankName || "â€”"}</td><td style={labelCell}>Account Number</td><td style={cell}>{reg.accountNumber || "â€”"}</td></tr>
-          <tr><td style={labelCell}>IFSC Code</td><td style={cell} colSpan={3}>{reg.ifsc || "â€”"}</td></tr>
+          <tr><td style={labelCell}>Beneficiary Name</td><td style={cell} colSpan={3}>{reg.beneficiaryName || "\u2014"}</td></tr>
+          <tr><td style={labelCell}>Bank Name</td><td style={cell}>{reg.bankName || "\u2014"}</td><td style={labelCell}>Account Number</td><td style={cell}>{reg.accountNumber || "\u2014"}</td></tr>
+          <tr><td style={labelCell}>IFSC Code</td><td style={cell} colSpan={3}>{reg.ifsc || "\u2014"}</td></tr>
         </tbody>
       </table>
 
@@ -4682,16 +4757,16 @@ function PartyRegistrationPrintLayout({ reg, company }) {
         <tbody>
           <tr>
             <td style={cell}>Primary</td>
-            <td style={cell}>{reg.authority1Name || "â€”"}</td>
-            <td style={cell}>{reg.authority1Contact || "â€”"}</td>
-            <td style={cell}>{reg.authority1Email || "â€”"}</td>
+            <td style={cell}>{reg.authority1Name || "\u2014"}</td>
+            <td style={cell}>{reg.authority1Contact || "\u2014"}</td>
+            <td style={cell}>{reg.authority1Email || "\u2014"}</td>
           </tr>
           {(reg.authority2Name || reg.authority2Contact || reg.authority2Email) && (
             <tr>
               <td style={cell}>Secondary</td>
-              <td style={cell}>{reg.authority2Name || "â€”"}</td>
-              <td style={cell}>{reg.authority2Contact || "â€”"}</td>
-              <td style={cell}>{reg.authority2Email || "â€”"}</td>
+              <td style={cell}>{reg.authority2Name || "\u2014"}</td>
+              <td style={cell}>{reg.authority2Contact || "\u2014"}</td>
+              <td style={cell}>{reg.authority2Email || "\u2014"}</td>
             </tr>
           )}
         </tbody>
@@ -4772,7 +4847,7 @@ function InventoryPrintLayout({ items, company }) {
             <tr key={i.id || idx}>
               <td style={cell}>{i.name}</td>
               <td style={cell}>{i.category}</td>
-              <td style={cell}>{i.vendor || "â€”"}</td>
+              <td style={cell}>{i.vendor || "\u2014"}</td>
               <td style={{ ...cell, textAlign: "right" }}>{i.quantity} {i.unit}</td>
               <td style={{ ...cell, textAlign: "right" }}>{fmt(i.unitCost)}</td>
               <td style={{ ...cell, textAlign: "right" }}>{fmt(Number(i.quantity || 0) * Number(i.unitCost || 0))}</td>
@@ -4800,7 +4875,7 @@ function AssetPrintLayout({ assets, company, totalValue, residualValue, netValue
         ASSET REGISTER
       </div>
       <div style={{ textAlign: "center", fontSize: "11px", color: "#555", marginBottom: "16px" }}>
-        Total Asset Value: {fmt(totalValue)} &nbsp;Â·&nbsp; Residual ({Math.round(residualRate * 100)}%): {fmt(residualValue)} &nbsp;Â·&nbsp; Net Value: {fmt(netValue)}
+        Total Asset Value: {fmt(totalValue)} &nbsp;&#xB7;&nbsp; Residual ({Math.round(residualRate * 100)}%): {fmt(residualValue)} &nbsp;&#xB7;&nbsp; Net Value: {fmt(netValue)}
       </div>
       <table style={{ width: "100%", borderCollapse: "collapse" }}>
         <thead>
@@ -4817,7 +4892,7 @@ function AssetPrintLayout({ assets, company, totalValue, residualValue, netValue
         <tbody>
           {assets.map((a, idx) => (
             <tr key={a.id || idx}>
-              <td style={cell}>{a.assetId || "â€”"}</td>
+              <td style={cell}>{a.assetId || "\u2014"}</td>
               <td style={cell}>{a.name}</td>
               <td style={cell}>{a.category}</td>
               <td style={cell}>{a.purchaseDate}</td>
@@ -4850,7 +4925,7 @@ function EmployeeListPrintLayout({ employees, company }) {
       <table style={{ width: "100%", fontSize: "11px", borderCollapse: "collapse" }}>
         <thead>
           <tr style={{ background: "#f3f3f3" }}>
-            {["Emp ID", "Name", "Role", "Department", "Status", "Joined", "Salary (â‚¹)", "PF No.", "ESI No.", "Contact"].map((h) => (
+            {["Emp ID", "Name", "Role", "Department", "Status", "Joined", "Salary (\u20B9)", "PF No.", "ESI No.", "Contact"].map((h) => (
               <th key={h} style={{ border: "1px solid #ddd", padding: "5px", textAlign: "left" }}>{h}</th>
             ))}
           </tr>
@@ -4935,7 +5010,7 @@ function MonthlyAttendanceGrid({ employees, records, monthStr }) {
   return (
     <div className="border border-neutral-200 rounded-xl bg-white overflow-hidden">
       <div className="px-3 py-2 text-xs text-neutral-400 border-b border-neutral-100">
-        P=Present Â· HD=Half-day Â· CL=Casual Leave Â· HCL=Half CL Â· ML=Medical Leave Â· PM=Permission Â· H=Sunday Holiday Â· -=No record
+        P=Present &#xB7; HD=Half-day &#xB7; CL=Casual Leave &#xB7; HCL=Half CL &#xB7; ML=Medical Leave &#xB7; PM=Permission &#xB7; H=Sunday Holiday &#xB7; -=No record
       </div>
       <div className="overflow-x-auto">
         <table className="text-xs w-full">
@@ -4989,10 +5064,10 @@ function AttendanceGridPrintLayout({ employees, records, monthStr, company }) {
         <div style={{ fontSize: "11px", color: "#555" }}>{company.address}</div>
       </div>
       <div style={{ textAlign: "center", fontSize: "14px", fontWeight: "bold", letterSpacing: "1px", margin: "8px 0 4px" }}>
-        MONTHLY ATTENDANCE â€” {monthStr}
+        MONTHLY ATTENDANCE &#x2014; {monthStr}
       </div>
       <div style={{ textAlign: "center", fontSize: "10px", color: "#555", marginBottom: "10px" }}>
-        P=Present Â· HD=Half-day Â· CL=Casual Leave Â· HCL=Half CL Â· ML=Medical Leave Â· PM=Permission Â· H=Sunday Holiday Â· -=No record
+        P=Present &#xB7; HD=Half-day &#xB7; CL=Casual Leave &#xB7; HCL=Half CL &#xB7; ML=Medical Leave &#xB7; PM=Permission &#xB7; H=Sunday Holiday &#xB7; -=No record
       </div>
       <table style={{ width: "100%", borderCollapse: "collapse" }}>
         <thead>
@@ -5107,7 +5182,7 @@ function AttendancePrintLayout({ records, employees, company, periodLabel }) {
 }
 
 // ---------- FINANCE (CapEx / OpEx) ----------
-// Indian Financial Year (Aprâ€“Mar) options for the CapEx year filter â€” fixed to
+// Indian Financial Year (Apr-Mar) options for the CapEx year filter - fixed to
 // always start at FY2025-26 and run 25 years forward, regardless of what
 // today's date happens to be (so the range stays predictable over time).
 function generateFYOptions() {
@@ -5125,7 +5200,7 @@ function generateFYOptions() {
   return options;
 }
 
-// "2026-08-14" -> "2026-08" â€” used to group OpEx entries by calendar month
+// "2026-08-14" -> "2026-08" - used to group OpEx entries by calendar month
 // regardless of which exact day they fall on.
 function monthKeyFromDate(dateStr) {
   return dateStr ? dateStr.slice(0, 7) : "";
@@ -5140,8 +5215,8 @@ const MONTH_PICKER_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Au
 const MONTH_PICKER_START_YEAR = 2026;
 const MONTH_PICKER_END_YEAR = 2050;
 
-// Calendar-style month picker: pick a year, then click a month â€” instead of a
-// single flat dropdown listing all 300 months (25 years Ã— 12) at once.
+// Calendar-style month picker: pick a year, then click a month - instead of a
+// single flat dropdown listing all 300 months (25 years - 12) at once.
 function MonthRangePicker({ value, onChange }) {
   const [open, setOpen] = useState(false);
   const [pickerYear, setPickerYear] = useState(
@@ -5199,7 +5274,7 @@ function MonthRangePicker({ value, onChange }) {
               onClick={() => { onChange("all"); setOpen(false); }}
               className="mt-2 w-full text-xs font-semibold text-neutral-400 hover:text-red-600 py-1"
             >
-              Clear â€” show all months
+              Clear &#x2014; show all months
             </button>
           </div>
         </>
@@ -5223,8 +5298,8 @@ function FinanceTab({ entries, setEntries, type, assets, setAssets, company, set
   const q = query.trim().toLowerCase();
   const searchedEntries = q ? filtered.filter((e) => (e.category || "").toLowerCase().includes(q)) : filtered;
 
-  // CapEx: sort/filter by Financial Year (Aprâ€“Mar). OpEx: sort/filter by
-  // calendar month â€” via the MonthRangePicker below (2026â€“2050), not a flat list.
+  // CapEx: sort/filter by Financial Year (Apr-Mar). OpEx: sort/filter by
+  // calendar month - via the MonthRangePicker below (2026-2050), not a flat list.
   const fyOptions = generateFYOptions();
   const fyRange = fyOptions.find((f) => f.value === fyFilter);
 
@@ -5248,7 +5323,7 @@ function FinanceTab({ entries, setEntries, type, assets, setAssets, company, set
     if (editingId) {
       setEntries(entries.map((e) => (e.id === editingId ? { ...e, ...payload, id: editingId } : e)));
       // If this CapEx row was already sent to Asset Management, keep that asset's
-      // value/name/date in sync â€” otherwise editing unit price or no. of units here
+      // value/name/date in sync - otherwise editing unit price or no. of units here
       // (e.g. correcting units from 1 to 2) leaves the Asset record frozen at the
       // old, un-updated total.
       if (isCapex) {
@@ -5292,8 +5367,8 @@ function FinanceTab({ entries, setEntries, type, assets, setAssets, company, set
 
   const total = viewEntries.reduce((s, e) => s + Number(e.amount), 0);
   const sub = isCapex
-    ? fyFilter === "all" ? "Machinery, equipment, land etc. Â· all years" : `Machinery, equipment, land etc. Â· ${fyRange?.label}`
-    : monthFilter === "all" ? "Rent, utilities, materials etc. Â· all months" : `Rent, utilities, materials etc. Â· ${formatMonthLabel(monthFilter)}`;
+    ? fyFilter === "all" ? "Machinery, equipment, land etc. \u00B7 all years" : `Machinery, equipment, land etc. \u00B7 ${fyRange?.label}`
+    : monthFilter === "all" ? "Rent, utilities, materials etc. \u00B7 all months" : `Rent, utilities, materials etc. \u00B7 ${formatMonthLabel(monthFilter)}`;
 
   return (
     <div className="space-y-4">
@@ -5314,7 +5389,7 @@ function FinanceTab({ entries, setEntries, type, assets, setAssets, company, set
             <Search size={15} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-neutral-400" />
             <input
               className={`${inputCls} pl-8 w-48`}
-              placeholder="Search categoryâ€¦"
+              placeholder="Search category&#x2026;"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
@@ -5363,7 +5438,7 @@ function FinanceTab({ entries, setEntries, type, assets, setAssets, company, set
                   label: "Add to Assets",
                   render: (r) =>
                     r.sentToAssets ? (
-                      <span className="text-xs text-emerald-600 font-semibold whitespace-nowrap">âœ“ In Assets</span>
+                      <span className="text-xs text-emerald-600 font-semibold whitespace-nowrap">&#x2713; In Assets</span>
                     ) : (
                       <input
                         type="checkbox"
@@ -5385,7 +5460,7 @@ function FinanceTab({ entries, setEntries, type, assets, setAssets, company, set
         rows={[...viewEntries].sort((a, b) => (a.date < b.date ? 1 : -1))}
         onDelete={(id) => {
           setEntries(entries.filter((e) => e.id !== id));
-          // Don't leave a linked Asset pointing at a deleted CapEx row â€” unlink it
+          // Don't leave a linked Asset pointing at a deleted CapEx row - unlink it
           // (keep the asset itself, just mark it Manual) instead of a dangling reference.
           if (isCapex) {
             setAssets((prev) =>
@@ -5406,7 +5481,7 @@ function FinanceTab({ entries, setEntries, type, assets, setAssets, company, set
             </Field>
             {isCapex ? (
               <>
-                <Field label="Unit Price (â‚¹)">
+                <Field label="Unit Price (&#x20B9;)">
                   <input type="number" className={inputCls} value={form.unitPrice} onChange={(e) => setForm({ ...form, unitPrice: e.target.value })} />
                 </Field>
                 <Field label="No. of Units">
@@ -5417,7 +5492,7 @@ function FinanceTab({ entries, setEntries, type, assets, setAssets, company, set
                 </div>
               </>
             ) : (
-              <Field label="Amount (â‚¹)">
+              <Field label="Amount (&#x20B9;)">
                 <input type="number" className={inputCls} value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
               </Field>
             )}
@@ -5457,7 +5532,7 @@ function OrdersTab({ orders, setOrders, company, partyRegistrations, setPrintCon
       (o) => o.id !== editingId && (o.name || "").trim().toLowerCase() === trimmedName.toLowerCase()
     );
     if (clash) {
-      setIdError(`Order/Project ID "${trimmedName}" is already assigned to another project â€” use a different one.`);
+      setIdError(`Order/Project ID "${trimmedName}" is already assigned to another project \u2014 use a different one.`);
       return;
     }
     setIdError("");
@@ -5498,7 +5573,7 @@ function OrdersTab({ orders, setOrders, company, partyRegistrations, setPrintCon
             <Search size={15} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-neutral-400" />
             <input
               className={`${inputCls} pl-8 w-56`}
-              placeholder="Search project or clientâ€¦"
+              placeholder="Search project or client&#x2026;"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
@@ -5566,7 +5641,7 @@ function OrdersTab({ orders, setOrders, company, partyRegistrations, setPrintCon
                 <option>Cancelled</option>
               </select>
             </Field>
-            <Field label="Order value (â‚¹)">
+            <Field label="Order value (&#x20B9;)">
               <input type="number" className={inputCls} value={form.value} onChange={(e) => setForm({ ...form, value: e.target.value })} />
             </Field>
             <Field label="Start date">
@@ -5589,9 +5664,9 @@ function OrdersTab({ orders, setOrders, company, partyRegistrations, setPrintCon
 // ---------- PROJECT TRACK SHEET ----------
 // Per-project cost sheet as its own tab: pulls the project itself from
 // Orders/Projects, lets you log product consumption straight from Inventory,
-// and worker hours straight from Employee Master Data â€” then computes Total
+// and worker hours straight from Employee Master Data - then computes Total
 // Project Cost, GST, and Net Profit live. GST is calculated on the project's
-// Gross Worth (its order value) at 18% total â€” split as 9% CGST + 9% SGST for
+// Gross Worth (its order value) at 18% total - split as 9% CGST + 9% SGST for
 // an intra-state client, or shown as a single 18% IGST line for inter-state.
 // Both modes total the same 18%; only the split shown differs.
 // ---------- PROJECT TRACK SHEET: Flow of Work ----------
@@ -5636,9 +5711,9 @@ function StageApproval({ stage = {}, employees, onChange }) {
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
         <label className="text-xs text-neutral-500 md:col-span-1">Owner (responsible)
           <select className={`${inputCls} w-full`} value={stage.ownerId || ""} onChange={(e) => onChange({ ownerId: e.target.value })}>
-            <option value="">â€” select employee â€”</option>
+            <option value="">&#x2014; select employee &#x2014;</option>
             {employees.filter((e) => e.workStatus === "Active" || e.id === stage.ownerId).map((e) => (
-              <option key={e.id} value={e.id}>{e.name}{e.role ? ` Â· ${e.role}` : ""}</option>
+              <option key={e.id} value={e.id}>{e.name}{e.role ? ` \u00B7 ${e.role}` : ""}</option>
             ))}
           </select>
         </label>
@@ -5649,7 +5724,7 @@ function StageApproval({ stage = {}, employees, onChange }) {
           </select>
         </label>
         <div className="text-xs text-neutral-500 pb-2">
-          {owner && <div>Designation: <span className="font-semibold text-neutral-700">{owner.role || "â€”"}</span></div>}
+          {owner && <div>Designation: <span className="font-semibold text-neutral-700">{owner.role || "\u2014"}</span></div>}
           {stage.status === "Approved" && stage.approvedOn && <div className="text-emerald-700 font-semibold">Approved on {formatDateDMY(stage.approvedOn)}</div>}
         </div>
       </div>
@@ -5706,7 +5781,7 @@ function TimelineBlock({ rows = [], onChange, tags, setTags }) {
       <div className="grid grid-cols-12 gap-2 items-end bg-neutral-50 border border-neutral-200 rounded-lg p-2">
         <div className="col-span-4">
           <select className={`${inputCls} w-full`} value={pick.tagId} onChange={(e) => setPick({ ...pick, tagId: e.target.value })}>
-            <option value="">â€” select stage â€”</option>
+            <option value="">&#x2014; select stage &#x2014;</option>
             {tags.map((t) => (<option key={t.id} value={t.id}>{t.name}</option>))}
           </select>
         </div>
@@ -5722,7 +5797,7 @@ function TimelineBlock({ rows = [], onChange, tags, setTags }) {
           <Plus size={18} />
         </button>
       </div>
-      {bad && <p className="text-xs text-red-600">The â€œToâ€ date canâ€™t be before the â€œFromâ€ date.</p>}
+      {bad && <p className="text-xs text-red-600">The &#x201C;To&#x201D; date can&#x2019;t be before the &#x201C;From&#x201D; date.</p>}
       {pick.from && pick.to && !bad && <p className="text-xs text-neutral-600">Duration: <span className="font-bold">{dayLabel(daysInclusive(pick.from, pick.to))}</span></p>}
       {manage && (
         <ManageListModal
@@ -5741,7 +5816,7 @@ function TimelineBlock({ rows = [], onChange, tags, setTags }) {
 function StageParts({ parts, stage = {}, onChange }) {
   const valid = parts.filter((x) => String(x.partId || "").trim());
   if (valid.length === 0) {
-    return <p className="text-xs text-neutral-400">No Part IDs yet â€” add them in A. CAD Design and they will appear here.</p>;
+    return <p className="text-xs text-neutral-400">No Part IDs yet &#x2014; add them in A. CAD Design and they will appear here.</p>;
   }
   const statusOf = (id) => (stage.partStatus || {})[id] || "Pending";
   return (
@@ -5769,7 +5844,7 @@ function StageParts({ parts, stage = {}, onChange }) {
 }
 
 // ===========================================================================
-// TAX INVOICE (Project Track Sheet) â€” one-page invoice similar to an Indian GST tax invoice
+// TAX INVOICE (Project Track Sheet) - one-page invoice similar to an Indian GST tax invoice
 // ===========================================================================
 const money2 = (n) => Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -5837,7 +5912,7 @@ function invoiceTotals(inv) {
   // HSN summary: one line per HSN/SAC
   const map = new Map();
   items.forEach((i) => {
-    const k = (i.hsn || "").trim() || "â€”";
+    const k = (i.hsn || "").trim() || "\u2014";
     const row = map.get(k) || { hsn: k, taxable: 0 };
     row.taxable = r2(row.taxable + i.amount);
     map.set(k, row);
@@ -5860,7 +5935,7 @@ function InvoicePrintLayout({ order, inv, company, totals }) {
   const partyBox = (title, p, last) => (
     <div style={{ padding: "3px 5px", borderBottom: last ? "none" : B, minHeight: 62 }}>
       <div style={lbl}>{title}</div>
-      <div style={{ fontWeight: 700 }}>{p.name || "â€”"}</div>
+      <div style={{ fontWeight: 700 }}>{p.name || "\u2014"}</div>
       <div style={{ whiteSpace: "pre-line" }}>{p.address}</div>
       {p.gstin ? <div>GSTIN/UIN : {p.gstin}</div> : null}
       {p.state ? <div>State Name : {p.state}{p.stateCode ? `, Code : ${p.stateCode}` : ""}</div> : null}
@@ -5973,7 +6048,7 @@ function InvoicePrintLayout({ order, inv, company, totals }) {
               <td style={num}>{t.qty}</td>
               <td style={cell}></td>
               <td style={cell}></td>
-              <td style={{ ...num, borderRight: "none", fontSize: 11 }}>â‚¹ {money2(t.total)}</td>
+              <td style={{ ...num, borderRight: "none", fontSize: 11 }}>&#x20B9; {money2(t.total)}</td>
             </tr>
           </tbody>
         </table>
@@ -6091,7 +6166,7 @@ function InvoiceSection({ order, updateOrder, company, partyRegistrations = [], 
               if (r) patchParty(key, { name: r.name, address: r.address || "", gstin: r.gstin || "" });
             }}
           >
-            <option value="">â€” pick from Client Registration â€”</option>
+            <option value="">&#x2014; pick from Client Registration &#x2014;</option>
             {clients.map((c) => <option key={c.id || c.name} value={c.name}>{c.name}</option>)}
           </select>
         )}
@@ -6100,7 +6175,7 @@ function InvoiceSection({ order, updateOrder, company, partyRegistrations = [], 
         <input className={`${inputCls} w-full`} placeholder="GSTIN/UIN" maxLength={15} value={p.gstin} onChange={(e) => patchParty(key, { gstin: formatGSTINStrict(e.target.value) })} />
         <div className="grid grid-cols-3 gap-2">
           <select className={`${inputCls} col-span-2`} value={p.state} onChange={(e) => patchParty(key, { state: e.target.value })}>
-            <option value="">â€” State â€”</option>
+            <option value="">&#x2014; State &#x2014;</option>
             {INDIAN_STATES.map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
           <input className={inputCls} placeholder="Code" maxLength={2} value={p.stateCode} onChange={(e) => patchParty(key, { stateCode: e.target.value.replace(/\D/g, "") })} />
@@ -6114,7 +6189,7 @@ function InvoiceSection({ order, updateOrder, company, partyRegistrations = [], 
       <div className="flex justify-between items-center flex-wrap gap-2">
         <div>
           <div className="text-sm font-semibold text-neutral-700">Invoice</div>
-          <p className="text-[11px] text-neutral-400">Tax invoice for this project â€” prints on one A4 page.</p>
+          <p className="text-[11px] text-neutral-400">Tax invoice for this project &#x2014; prints on one A4 page.</p>
         </div>
         <button
           onClick={() => {
@@ -6177,7 +6252,7 @@ function InvoiceSection({ order, updateOrder, company, partyRegistrations = [], 
           </div>
         </div>
         {(inv.items || []).length === 0 ? (
-          <p className="text-[11px] text-neutral-400">No items yet â€” use â€œFill from projectâ€ or â€œ+ Add itemâ€.</p>
+          <p className="text-[11px] text-neutral-400">No items yet &#x2014; use &#x201C;Fill from project&#x201D; or &#x201C;+ Add item&#x201D;.</p>
         ) : (
           <div className="border border-neutral-200 rounded-lg overflow-x-auto">
             <table className="w-full text-xs">
@@ -6187,7 +6262,7 @@ function InvoiceSection({ order, updateOrder, company, partyRegistrations = [], 
                   <th className="px-2 py-1.5 text-left w-24">HSN/SAC</th>
                   <th className="px-2 py-1.5 text-right w-20">Qty</th>
                   <th className="px-2 py-1.5 text-left w-16">Unit</th>
-                  <th className="px-2 py-1.5 text-right w-28">Rate (â‚¹)</th>
+                  <th className="px-2 py-1.5 text-right w-28">Rate (&#x20B9;)</th>
                   <th className="px-2 py-1.5 text-right w-28">Amount</th>
                   <th className="w-8"></th>
                 </tr>
@@ -6237,7 +6312,7 @@ function InvoiceSection({ order, updateOrder, company, partyRegistrations = [], 
           {totals.type === "cgst_sgst" && <div className="flex justify-between"><span className="text-neutral-500">CGST {totals.cr}%</span><span>{money2(totals.cgst)}</span></div>}
           {totals.type === "cgst_sgst" && <div className="flex justify-between"><span className="text-neutral-500">SGST {totals.sr}%</span><span>{money2(totals.sgst)}</span></div>}
           {totals.type === "igst" && <div className="flex justify-between"><span className="text-neutral-500">IGST {totals.ir}%</span><span>{money2(totals.igst)}</span></div>}
-          <div className="flex justify-between font-bold text-sm border-t border-neutral-200 pt-1"><span>Invoice total</span><span>â‚¹ {money2(totals.total)}</span></div>
+          <div className="flex justify-between font-bold text-sm border-t border-neutral-200 pt-1"><span>Invoice total</span><span>&#x20B9; {money2(totals.total)}</span></div>
           <div className="text-[11px] text-neutral-500 pt-1">{inrWords(totals.total)}</div>
         </div>
       </div>
@@ -6323,7 +6398,7 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
   const addProduct = () => {
     if (!prodForm.itemId || !(Number(prodForm.qty) > 0)) return;
     const plan = fifoPlan(inventory, (i) => materialKey(i) === prodForm.itemId, prodForm.qty);
-    if (plan.slices.length === 0 || plan.shortfall > 0) return; // not enough stock â€” the warning under the form explains why
+    if (plan.slices.length === 0 || plan.shortfall > 0) return; // not enough stock - the warning under the form explains why
     // One allocation line per lot used, so each keeps that lot's own unit cost and purchase date.
     const entries = plan.slices.map(({ lot, take }) => ({
       id: uid(),
@@ -6339,7 +6414,7 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
     }));
     updateOrder({ productAllocations: [...(selected.productAllocations || []), ...entries] });
     // Deduct from the lots so stock on hand stays accurate. These lines also appear in
-    // Inventory â†’ Issue (with this project's ID) straight away.
+    // Inventory - Issue (with this project's ID) straight away.
     setInventory((prev) =>
       prev.map((i) => {
         const hit = plan.slices.find((x) => x.lot.id === i.id);
@@ -6383,7 +6458,7 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
       <div className="space-y-4">
         <h2 className="font-bold text-lg text-neutral-900">Project Track Sheet</h2>
         <div className="bg-white border border-neutral-200 rounded-2xl p-8 text-center">
-          <p className="text-sm text-neutral-500">No projects yet â€” add one in Orders / Projects first, then come back here to track its costs.</p>
+          <p className="text-sm text-neutral-500">No projects yet &#x2014; add one in Orders / Projects first, then come back here to track its costs.</p>
         </div>
       </div>
     );
@@ -6452,21 +6527,21 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
         </div>
       </div>
 
-      {/* 1 â€” Project ID (project list comes from Orders / Projects) */}
-      <FlowCard number="1" title="Project ID" subtitle="Pick the project from Orders / Projects â€” Project Name and Client fill in automatically.">
+      {/* 1 - Project ID (project list comes from Orders / Projects) */}
+      <FlowCard number="1" title="Project ID" subtitle="Pick the project from Orders / Projects &#x2014; Project Name and Client fill in automatically.">
         <label className="text-xs text-neutral-500 block">Project ID
           <select className={`${inputCls} w-full mt-1`} value={selectedId || ""} onChange={(e) => setSelectedId(e.target.value)}>
             {orders.map((o) => (
-              <option key={o.id} value={o.id}>{o.name}{o.client ? ` Â· ${o.client}` : ""}</option>
+              <option key={o.id} value={o.id}>{o.name}{o.client ? ` \u00B7 ${o.client}` : ""}</option>
             ))}
           </select>
         </label>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <label className="text-xs text-neutral-500 block">Project Name
-            <div className={`${inputCls} w-full mt-1 bg-neutral-50 text-neutral-800`}>{selected.projectName || <span className="text-neutral-400">â€” not set in Orders / Projects â€”</span>}</div>
+            <div className={`${inputCls} w-full mt-1 bg-neutral-50 text-neutral-800`}>{selected.projectName || <span className="text-neutral-400">&#x2014; not set in Orders / Projects &#x2014;</span>}</div>
           </label>
           <label className="text-xs text-neutral-500 block">Client
-            <div className={`${inputCls} w-full mt-1 bg-neutral-50 text-neutral-800`}>{selected.client || <span className="text-neutral-400">â€”</span>}</div>
+            <div className={`${inputCls} w-full mt-1 bg-neutral-50 text-neutral-800`}>{selected.client || <span className="text-neutral-400">&#x2014;</span>}</div>
           </label>
         </div>
       </FlowCard>
@@ -6492,17 +6567,17 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
         </select>
       </div>
 
-      {/* 2 â€” Project Work flow */}
+      {/* 2 - Project Work flow */}
       <div className="flex items-center gap-2 pt-2">
         <span className="w-6 h-6 rounded-full bg-red-600 text-white text-xs font-bold flex items-center justify-center">2</span>
         <h3 className="font-bold text-neutral-900">Project Work flow</h3>
       </div>
 
-      {/* A â€” CAD Design */}
+      {/* A - CAD Design */}
       <FlowCard letter="A" title="CAD Design" subtitle="Part IDs with design hours and rate. Later stages pick these Part IDs up automatically.">
         <div className="space-y-2">
           <div className="grid grid-cols-12 gap-2 text-[11px] font-semibold text-neutral-400 uppercase px-1">
-            <span className="col-span-4">Part ID</span><span className="col-span-2">Hrs</span><span className="col-span-2">Rate / Hr (â‚¹)</span><span className="col-span-3">Design Cost (â‚¹)</span><span className="col-span-1"></span>
+            <span className="col-span-4">Part ID</span><span className="col-span-2">Hrs</span><span className="col-span-2">Rate / Hr (&#x20B9;)</span><span className="col-span-3">Design Cost (&#x20B9;)</span><span className="col-span-1"></span>
           </div>
           {cadParts.map((x) => {
             const dup = dupCad.has(partKey(x.partId));
@@ -6515,7 +6590,7 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
                 </div>
                 <input className={`${inputCls} col-span-2`} type="number" min="0" step="0.01" placeholder="Hrs" value={x.hours || ""}
                   onChange={(e) => updateStage("cad", { parts: cadParts.map((r) => (r.id === x.id ? { ...r, hours: e.target.value, cost: hoursRateCost(e.target.value, r.rate) } : r)) })} />
-                <input className={`${inputCls} col-span-2`} type="number" min="0" step="0.01" placeholder="â‚¹ / hr" value={x.rate || ""}
+                <input className={`${inputCls} col-span-2`} type="number" min="0" step="0.01" placeholder="&#x20B9; / hr" value={x.rate || ""}
                   onChange={(e) => updateStage("cad", { parts: cadParts.map((r) => (r.id === x.id ? { ...r, rate: e.target.value, cost: hoursRateCost(r.hours, e.target.value) } : r)) })} />
                 <div className={`${inputCls} col-span-3 bg-neutral-50 font-semibold text-neutral-800 flex items-center`}>{fmt(x.cost)}</div>
                 <button onClick={() => updateStage("cad", { parts: cadParts.filter((r) => r.id !== x.id) })} className="col-span-1 text-neutral-300 hover:text-red-600 flex justify-center" title="Remove part"><Trash2 size={15} /></button>
@@ -6531,8 +6606,8 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
         <StageApproval stage={stageOf("cad")} employees={employees} onChange={(patch) => updateStage("cad", patch)} />
       </FlowCard>
 
-      {/* B â€” Machining */}
-      <FlowCard letter="B" title="Machining" subtitle="Machines come from the machine list set up in the Quotation tab â€” add or edit machines and rates there.">
+      {/* B - Machining */}
+      <FlowCard letter="B" title="Machining" subtitle="Machines come from the machine list set up in the Quotation tab &#x2014; add or edit machines and rates there.">
         <div className="space-y-2">
           {machineRows.length > 0 && (
             <div className="border border-neutral-200 rounded-lg overflow-hidden">
@@ -6557,12 +6632,12 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
           <div className="grid grid-cols-12 gap-2 items-end bg-neutral-50 border border-neutral-200 rounded-lg p-2">
             <select className={`${inputCls} col-span-5`} value={machPick.machineId}
               onChange={(e) => { const m = machines.find((x) => x.id === e.target.value); setMachPick({ ...machPick, machineId: e.target.value, rate: m && m.rate ? m.rate : machPick.rate }); }}>
-              <option value="">â€” select machine â€”</option>
+              <option value="">&#x2014; select machine &#x2014;</option>
               {machines.map((m) => (<option key={m.id} value={m.id}>{m.name}</option>))}
             </select>
             <input className={`${inputCls} col-span-2`} type="number" min="0" step="0.01" placeholder="Hrs" value={machPick.hours} onChange={(e) => setMachPick({ ...machPick, hours: e.target.value })} />
-            <input className={`${inputCls} col-span-2`} type="number" min="0" step="0.01" placeholder="â‚¹ / hr" value={machPick.rate} onChange={(e) => setMachPick({ ...machPick, rate: e.target.value })} />
-            <span className="col-span-2 text-xs text-neutral-500 pb-2">{machPick.hours && machPick.rate ? fmt(Number(machPick.hours) * Number(machPick.rate)) : "â€”"}</span>
+            <input className={`${inputCls} col-span-2`} type="number" min="0" step="0.01" placeholder="&#x20B9; / hr" value={machPick.rate} onChange={(e) => setMachPick({ ...machPick, rate: e.target.value })} />
+            <span className="col-span-2 text-xs text-neutral-500 pb-2">{machPick.hours && machPick.rate ? fmt(Number(machPick.hours) * Number(machPick.rate)) : "\u2014"}</span>
             <button
               disabled={!machPick.machineId || !(Number(machPick.hours) > 0)}
               onClick={() => {
@@ -6579,7 +6654,7 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
         <StageApproval stage={stageOf("machining")} employees={employees} onChange={(patch) => updateStage("machining", patch)} />
       </FlowCard>
 
-      {/* C â€” Materials (from Inventory, FIFO) */}
+      {/* C - Materials (from Inventory, FIFO) */}
       <FlowCard letter="C" title="Materials" subtitle="Material list comes from Inventory; oldest stock is used first (FIFO).">
       <div className="bg-white border border-neutral-200 rounded-xl p-4">
         <div className="text-sm font-semibold text-neutral-700 mb-2">Products consumed (from Inventory)</div>
@@ -6605,7 +6680,7 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
                     <td className="px-3 py-1.5 text-right">{fmt(e.unitCost)}</td>
                     <td className="px-3 py-1.5 text-right">{fmt(e.cost)}</td>
                     <td className="px-3 py-1.5">{e.date}</td>
-                    <td className="px-3 py-1.5">{e.lotDate ? formatDateDMY(e.lotDate) : "â€”"}</td>
+                    <td className="px-3 py-1.5">{e.lotDate ? formatDateDMY(e.lotDate) : "\u2014"}</td>
                     <td className="px-3 py-1.5 text-right">
                       <button onClick={() => { if (window.confirm("Remove this item allocation?")) removeProduct(e.id); }} className="text-neutral-400 hover:text-red-600">
                         <Trash2 size={13} />
@@ -6623,9 +6698,9 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
             value={prodForm.itemId}
             onChange={(e) => setProdForm({ ...prodForm, itemId: e.target.value })}
           >
-            <option value="">â€” select material from Inventory â€”</option>
+            <option value="">&#x2014; select material from Inventory &#x2014;</option>
             {materialOptions.map((m) => (
-              <option key={m.key} value={m.key}>{m.name} Â· {m.total} {m.unit || "unit"} in stock{m.lots > 1 ? ` (${m.lots} purchases)` : ""}</option>
+              <option key={m.key} value={m.key}>{m.name} &#xB7; {m.total} {m.unit || "unit"} in stock{m.lots > 1 ? ` (${m.lots} purchases)` : ""}</option>
             ))}
           </select>
           <input
@@ -6636,7 +6711,7 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
             onChange={(e) => setProdForm({ ...prodForm, qty: e.target.value })}
           />
           <div className="col-span-2 text-xs text-neutral-500 px-1">
-            {prodPlan && prodPlan.shortfall === 0 ? fmt(prodPlanCost) : "â€”"}
+            {prodPlan && prodPlan.shortfall === 0 ? fmt(prodPlanCost) : "\u2014"}
           </div>
           <button onClick={addProduct} className="col-span-1 text-red-600 hover:text-red-700 flex justify-center">
             <Plus size={16} />
@@ -6644,19 +6719,19 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
         </div>
         {prodPlan && prodPlan.shortfall > 0 && (
           <p className="text-[11px] text-red-600 mt-1.5 font-semibold">
-            âš  Only {roundQty(Number(prodForm.qty) - prodPlan.shortfall)} in stock â€” reduce the quantity or add the purchase in Inventory first.
+            &#x26A0; Only {roundQty(Number(prodForm.qty) - prodPlan.shortfall)} in stock &#x2014; reduce the quantity or add the purchase in Inventory first.
           </p>
         )}
         {prodPlan && prodPlan.shortfall === 0 && prodPlan.slices.length > 0 && (
           <p className="text-[11px] text-neutral-500 mt-1.5">
-            FIFO â€” oldest stock first:{" "}
+            FIFO &#x2014; oldest stock first:{" "}
             {prodPlan.slices.map(({ lot, take }, i) => (
-              <span key={lot.id}>{i > 0 ? " â†’ " : ""}{take} {lot.unit || ""} from {lot.lastTxnDate ? formatDateDMY(lot.lastTxnDate) : "undated stock"} @ {fmt(lot.unitCost)}</span>
+              <span key={lot.id}>{i > 0 ? " \u2192 " : ""}{take} {lot.unit || ""} from {lot.lastTxnDate ? formatDateDMY(lot.lastTxnDate) : "undated stock"} @ {fmt(lot.unitCost)}</span>
             ))}
           </p>
         )}
         {inventory.length === 0 && (
-          <p className="text-[11px] text-neutral-400 mt-1.5">No inventory items yet â€” add some in the Inventory tab first.</p>
+          <p className="text-[11px] text-neutral-400 mt-1.5">No inventory items yet &#x2014; add some in the Inventory tab first.</p>
         )}
       </div>
 
@@ -6665,7 +6740,7 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
         <div className="bg-white border border-neutral-200 rounded-xl p-4 space-y-3">
           <div>
             <div className="text-sm font-semibold text-neutral-700">Purchase request to Inventory</div>
-            <div className="text-[11px] text-neutral-400">Stock running low, or a new purchase is needed for this project? Raise it here â€” the Inventory incharge sees it in the Inventory tab (red count on the tab) and tracks it through to purchase.</div>
+            <div className="text-[11px] text-neutral-400">Stock running low, or a new purchase is needed for this project? Raise it here &#x2014; the Inventory incharge sees it in the Inventory tab (red count on the tab) and tracks it through to purchase.</div>
           </div>
           <div className="grid grid-cols-12 gap-2 items-end">
             <label className="col-span-12 md:col-span-3 text-[11px] text-neutral-500">Reason
@@ -6696,12 +6771,12 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
               <input type="date" className={`${inputCls} w-full`} value={reqForm.neededBy} onChange={(e) => setReqForm({ ...reqForm, neededBy: e.target.value })} />
             </label>
             <label className="col-span-12 md:col-span-6 text-[11px] text-neutral-500">Note for Inventory
-              <input className={`${inputCls} w-full`} placeholder="Optional â€” grade, brand, vendor preferenceâ€¦" value={reqForm.note} onChange={(e) => setReqForm({ ...reqForm, note: e.target.value })} />
+              <input className={`${inputCls} w-full`} placeholder="Optional &#x2014; grade, brand, vendor preference&#x2026;" value={reqForm.note} onChange={(e) => setReqForm({ ...reqForm, note: e.target.value })} />
             </label>
           </div>
           {reqLots.length > 0 && (
             <p className={`text-[11px] font-semibold ${reqLow ? "text-red-600" : "text-neutral-500"}`}>
-              Current stock of {reqForm.name.trim()}: {roundQty(reqStock)} {reqLots[0].unit || ""}{reqLow ? " â€” LOW" : ""}{reqReorder > 0 ? ` (reorder level ${reqReorder})` : ""}
+              Current stock of {reqForm.name.trim()}: {roundQty(reqStock)} {reqLots[0].unit || ""}{reqLow ? " \u2014 LOW" : ""}{reqReorder > 0 ? ` (reorder level ${reqReorder})` : ""}
             </p>
           )}
           <div className="flex justify-end">
@@ -6730,12 +6805,12 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
                     <tr key={r.id} className="border-t border-neutral-100">
                       <td className="px-3 py-1.5">{r.itemName}{r.priority === "Urgent" && <span className="ml-1 text-[10px] font-bold text-red-600">URGENT</span>}{r.note ? <div className="text-[10px] text-neutral-400">{r.note}</div> : null}</td>
                       <td className="px-3 py-1.5 text-right">{r.qty}{r.unit ? ` ${r.unit}` : ""}</td>
-                      <td className="px-3 py-1.5">{r.type || "â€”"}</td>
-                      <td className="px-3 py-1.5">{r.neededBy ? formatDateDMY(r.neededBy) : "â€”"}</td>
-                      <td className="px-3 py-1.5">{r.requestedDate ? formatDateDMY(r.requestedDate) : "â€”"}{r.requestedBy ? <div className="text-[10px] text-neutral-400">by {r.requestedBy}</div> : null}</td>
+                      <td className="px-3 py-1.5">{r.type || "\u2014"}</td>
+                      <td className="px-3 py-1.5">{r.neededBy ? formatDateDMY(r.neededBy) : "\u2014"}</td>
+                      <td className="px-3 py-1.5">{r.requestedDate ? formatDateDMY(r.requestedDate) : "\u2014"}{r.requestedBy ? <div className="text-[10px] text-neutral-400">by {r.requestedBy}</div> : null}</td>
                       <td className="px-3 py-1.5">
                         <span className={`inline-block px-2 py-0.5 rounded-full font-semibold ${r.status === "Purchased" ? "bg-emerald-100 text-emerald-700" : r.status === "Ordered" ? "bg-sky-100 text-sky-700" : "bg-amber-100 text-amber-700"}`}>
-                          {r.status === "Purchased" ? "Purchased â€” in stock" : r.status === "Ordered" ? "Ordered" : "Waiting for Inventory"}
+                          {r.status === "Purchased" ? "Purchased \u2014 in stock" : r.status === "Ordered" ? "Ordered" : "Waiting for Inventory"}
                         </span>
                         {r.status === "Ordered" && r.orderedDate && <div className="text-[10px] text-neutral-400">on {formatDateDMY(r.orderedDate)}</div>}
                       </td>
@@ -6754,35 +6829,35 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
         <StageApproval stage={stageOf("materials")} employees={employees} onChange={(patch) => updateStage("materials", patch)} />
       </FlowCard>
 
-      {/* D â€” Assembly */}
+      {/* D - Assembly */}
       <FlowCard letter="D" title="Assembly" subtitle="Part IDs are taken from A. CAD Design.">
         <StageParts parts={cadParts} stage={stageOf("assembly")} onChange={(patch) => updateStage("assembly", patch)} />
         <TimelineBlock rows={stageOf("assembly").timeline} onChange={(rows) => updateStage("assembly", { timeline: rows })} tags={timelineTags} setTags={setTimelineTags} />
         <StageApproval stage={stageOf("assembly")} employees={employees} onChange={(patch) => updateStage("assembly", patch)} />
       </FlowCard>
 
-      {/* E â€” Painting */}
+      {/* E - Painting */}
       <FlowCard letter="E" title="Painting" subtitle="Part IDs are taken from A. CAD Design.">
         <StageParts parts={cadParts} stage={stageOf("painting")} onChange={(patch) => updateStage("painting", patch)} />
         <TimelineBlock rows={stageOf("painting").timeline} onChange={(rows) => updateStage("painting", { timeline: rows })} tags={timelineTags} setTags={setTimelineTags} />
         <StageApproval stage={stageOf("painting")} employees={employees} onChange={(patch) => updateStage("painting", patch)} />
       </FlowCard>
 
-      {/* F â€” Quality Control */}
+      {/* F - Quality Control */}
       <FlowCard letter="F" title="Quality Control" subtitle="Part IDs are taken from A. CAD Design.">
         <StageParts parts={cadParts} stage={stageOf("qc")} onChange={(patch) => updateStage("qc", patch)} />
         <TimelineBlock rows={stageOf("qc").timeline} onChange={(rows) => updateStage("qc", { timeline: rows })} tags={timelineTags} setTags={setTimelineTags} />
         <StageApproval stage={stageOf("qc")} employees={employees} onChange={(patch) => updateStage("qc", patch)} />
       </FlowCard>
 
-      {/* G â€” Final Approval */}
+      {/* G - Final Approval */}
       <FlowCard letter="G" title="Final Approval" subtitle="Part IDs are taken from A. CAD Design.">
         <StageParts parts={cadParts} stage={stageOf("finalApproval")} onChange={(patch) => updateStage("finalApproval", patch)} />
         <TimelineBlock rows={stageOf("finalApproval").timeline} onChange={(rows) => updateStage("finalApproval", { timeline: rows })} tags={timelineTags} setTags={setTimelineTags} />
         <StageApproval stage={stageOf("finalApproval")} employees={employees} onChange={(patch) => updateStage("finalApproval", patch)} />
       </FlowCard>
 
-      {/* 3 â€” Delivery */}
+      {/* 3 - Delivery */}
       <FlowCard number="3" title="Delivery" subtitle="Part IDs are taken from A. CAD Design.">
         <StageParts parts={cadParts} stage={stageOf("delivery")} onChange={(patch) => updateStage("delivery", patch)} />
         <TimelineBlock rows={stageOf("delivery").timeline} onChange={(rows) => updateStage("delivery", { timeline: rows })} tags={timelineTags} setTags={setTimelineTags} />
@@ -6831,7 +6906,7 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
                 {employeeEntries.map((e) => (
                   <tr key={e.id} className="border-t border-neutral-100">
                     <td className="px-3 py-1.5">{e.employeeName}</td>
-                    <td className="px-3 py-1.5 text-right">{e.hours || "â€”"}</td>
+                    <td className="px-3 py-1.5 text-right">{e.hours || "\u2014"}</td>
                     <td className="px-3 py-1.5">
                       <Pill tone={e.shiftType === "OT" ? "amber" : "gray"}>{e.shiftType === "OT" ? "OT" : "GS"}</Pill>
                     </td>
@@ -6854,9 +6929,9 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
             value={empForm.employeeId}
             onChange={(e) => setEmpForm({ ...empForm, employeeId: e.target.value })}
           >
-            <option value="">â€” select employee â€”</option>
+            <option value="">&#x2014; select employee &#x2014;</option>
             {employees.map((e) => (
-              <option key={e.id} value={e.id}>{e.name}{e.role ? ` Â· ${e.role}` : ""}</option>
+              <option key={e.id} value={e.id}>{e.name}{e.role ? ` \u00B7 ${e.role}` : ""}</option>
             ))}
           </select>
           <input
@@ -6877,7 +6952,7 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
           <input
             className={`${inputCls} col-span-2 px-2`}
             type="number"
-            placeholder="â‚¹ Cost"
+            placeholder="&#x20B9; Cost"
             value={empForm.cost}
             onChange={(e) => setEmpForm({ ...empForm, cost: e.target.value })}
           />
@@ -6892,14 +6967,14 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
           </button>
         </div>
         {employees.length === 0 && (
-          <p className="text-[11px] text-neutral-400 mt-1.5">No employees added yet â€” add some in Employee Master Data first.</p>
+          <p className="text-[11px] text-neutral-400 mt-1.5">No employees added yet &#x2014; add some in Employee Master Data first.</p>
         )}
-        <p className="text-[11px] text-neutral-400 mt-1.5">Cost is entered manually per employee for this project â€” enter whatever portion of their pay applies here.</p>
+        <p className="text-[11px] text-neutral-400 mt-1.5">Cost is entered manually per employee for this project &#x2014; enter whatever portion of their pay applies here.</p>
       </div>
 
       {/* ---- Invoice (opens in a window to keep this page short) ---- */}
       {invoiceOpen && (
-        <Modal title={`Tax Invoice â€” ${selected.name}`} onClose={() => setInvoiceOpen(false)} xl>
+        <Modal title={`Tax Invoice \u2014 ${selected.name}`} onClose={() => setInvoiceOpen(false)} xl>
           <InvoiceSection order={selected} updateOrder={updateOrder} company={company} partyRegistrations={partyRegistrations} cadParts={cadParts} setPrintContent={setPrintContent} setPrintTitle={setPrintTitle} />
         </Modal>
       )}
@@ -6909,15 +6984,15 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
 }
 
 function ProjectTrackSheetPrintLayout({ order, productAllocations, employeeEntries, productCost, laborCost, totalCost, grossWorth, gstMode, taxAmount, cgst, sgst, netProfit, marginPct, flow = {}, employees = [], company }) {
-  const ownerName = (id) => employees.find((e) => e.id === id)?.name || "â€”";
-  const tlText = (rows) => (rows || []).map((t) => `${t.tag}: ${formatDateDMY(t.from)} â†’ ${formatDateDMY(t.to)} (${dayLabel(daysInclusive(t.from, t.to))})`).join("  |  ") || "â€”";
+  const ownerName = (id) => employees.find((e) => e.id === id)?.name || "\u2014";
+  const tlText = (rows) => (rows || []).map((t) => `${t.tag}: ${formatDateDMY(t.from)} \u2192 ${formatDateDMY(t.to)} (${dayLabel(daysInclusive(t.from, t.to))})`).join("  |  ") || "\u2014";
   return (
     <div style={{ fontFamily: "Arial, sans-serif", padding: 24 }}>
       <h1 style={{ fontSize: 20, marginBottom: 2 }}>{company?.name || "Company"}</h1>
       <p style={{ fontSize: 12, color: "#666", marginTop: 0 }}>{company?.address}</p>
-      <h2 style={{ fontSize: 16, marginTop: 20 }}>Project Track Sheet â€” {order.name}</h2>
+      <h2 style={{ fontSize: 16, marginTop: 20 }}>Project Track Sheet &#x2014; {order.name}</h2>
       <p style={{ fontSize: 12, color: "#666" }}>
-        {order.projectName ? `Project Name: ${order.projectName}` : ""}{order.projectName && order.client ? "  Â·  " : ""}{order.client ? `Client: ${order.client}` : ""}
+        {order.projectName ? `Project Name: ${order.projectName}` : ""}{order.projectName && order.client ? "  \u00B7  " : ""}{order.client ? `Client: ${order.client}` : ""}
       </p>
 
       <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, marginTop: 16 }}>
@@ -6952,7 +7027,7 @@ function ProjectTrackSheetPrintLayout({ order, productAllocations, employeeEntri
                 <td style={{ padding: 4, fontWeight: "bold" }}>{st.letter ? `${st.letter}. ` : ""}{st.title}</td>
                 <td style={{ padding: 4 }}>{ownerName(f.ownerId)}</td>
                 <td style={{ padding: 4 }}>{f.status || "Pending"}{f.status === "Approved" && f.approvedOn ? ` (${formatDateDMY(f.approvedOn)})` : ""}</td>
-                <td style={{ padding: 4 }}>{st.key === "materials" ? "â€”" : tlText(f.timeline)}</td>
+                <td style={{ padding: 4 }}>{st.key === "materials" ? "\u2014" : tlText(f.timeline)}</td>
               </tr>
             );
           })}
@@ -6964,7 +7039,7 @@ function ProjectTrackSheetPrintLayout({ order, productAllocations, employeeEntri
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11 }}>
           <thead><tr style={{ borderBottom: "1px solid #ccc" }}><th style={{ textAlign: "left", padding: 4 }}>Part ID</th><th style={{ textAlign: "right", padding: 4 }}>Hrs</th><th style={{ textAlign: "right", padding: 4 }}>Rate / Hr</th><th style={{ textAlign: "right", padding: 4 }}>Design Cost</th></tr></thead>
           <tbody>
-            {flow.cad.parts.map((x) => (<tr key={x.id} style={{ borderBottom: "1px solid #eee" }}><td style={{ padding: 4 }}>{x.partId || "â€”"}</td><td style={{ padding: 4, textAlign: "right" }}>{x.hours || "â€”"}</td><td style={{ padding: 4, textAlign: "right" }}>{x.rate ? fmt(x.rate) : "â€”"}</td><td style={{ padding: 4, textAlign: "right" }}>{fmt(x.cost)}</td></tr>))}
+            {flow.cad.parts.map((x) => (<tr key={x.id} style={{ borderBottom: "1px solid #eee" }}><td style={{ padding: 4 }}>{x.partId || "\u2014"}</td><td style={{ padding: 4, textAlign: "right" }}>{x.hours || "\u2014"}</td><td style={{ padding: 4, textAlign: "right" }}>{x.rate ? fmt(x.rate) : "\u2014"}</td><td style={{ padding: 4, textAlign: "right" }}>{fmt(x.cost)}</td></tr>))}
           </tbody>
         </table>
       </>)}
@@ -7018,7 +7093,7 @@ function ProjectTrackSheetPrintLayout({ order, productAllocations, employeeEntri
           {employeeEntries.map((e) => (
             <tr key={e.id} style={{ borderBottom: "1px solid #eee" }}>
               <td style={{ padding: 4 }}>{e.employeeName}</td>
-              <td style={{ padding: 4, textAlign: "right" }}>{e.hours || "â€”"}</td>
+              <td style={{ padding: 4, textAlign: "right" }}>{e.hours || "\u2014"}</td>
               <td style={{ padding: 4 }}>{e.shiftType === "OT" ? "OT" : "GS"}</td>
               <td style={{ padding: 4, textAlign: "right" }}>{fmt(e.cost)}</td>
               <td style={{ padding: 4 }}>{e.date}</td>
@@ -7031,7 +7106,7 @@ function ProjectTrackSheetPrintLayout({ order, productAllocations, employeeEntri
 }
 
 // ---------- VENDOR & CLIENT PAYMENTS ----------
-// Indian financial year: April 1 â€“ March 31
+// Indian financial year: April 1 - March 31
 function currentFYRange() {
   const now = new Date();
   const y = now.getFullYear();
@@ -7059,9 +7134,19 @@ function paymentReceived(p) {
     .filter((i) => i.status === "Received")
     .reduce((s, i) => s + Number(i.amount || 0), 0);
 }
-// Live status for a client invoice, derived from its installments + closing date â€”
+// Live status for a client invoice, derived from its installments + closing date -
 // computed on every render (not stored) so it never goes stale, e.g. it flips to
 // "Overdue" automatically once the closing date passes, even with no edits.
+// Vendor bills (payables) that are unpaid and due within `days` days, or already past due.
+function vendorDueSoon(payments, days = 5) {
+  const today = todayISO();
+  return (payments || [])
+    .filter((p) => p.partyType === "Vendor" && p.type !== "Receivable" && p.dueDate && p.status !== "Paid")
+    .map((p) => ({ ...p, daysLeft: Math.ceil((new Date(p.dueDate) - new Date(today)) / 86400000) }))
+    .filter((p) => p.daysLeft <= days)
+    .sort((a, b) => a.daysLeft - b.daysLeft);
+}
+
 function clientPaymentStatus(p) {
   const total = Number(p.amount || 0);
   const received = paymentReceived(p);
@@ -7071,9 +7156,9 @@ function clientPaymentStatus(p) {
   return isPastDue ? "Overdue" : "Pending";
 }
 
-function PaymentsTab({ payments, setPayments, partyType, partyRegistrations, orders, company, setPrintContent, setPrintTitle }) {
+function PaymentsTab({ payments, setPayments, partyType, partyRegistrations, orders, company, setPrintContent, setPrintTitle, purchaseOrders = [], masters, setMasters = () => {} }) {
   const defaultType = partyType === "Vendor" ? "Payable" : "Receivable";
-  const blank = { party: "", partyType, type: defaultType, amount: "", date: todayISO(), status: "Pending", reference: "", orderRef: "", dueDate: "", installments: [] };
+  const blank = { party: "", partyType, type: defaultType, poId: "", nonProject: false, purpose: "", amount: "", date: todayISO(), status: "Pending", reference: "", orderRef: "", dueDate: "", installments: [] };
   const partyRecords = partyRegistrations.filter((r) => r.partyType === partyType);
   const isClient = partyType === "Client";
   const [open, setOpen] = useState(false);
@@ -7081,6 +7166,23 @@ function PaymentsTab({ payments, setPayments, partyType, partyRegistrations, ord
   const [activeId, setActiveId] = useState(null);
   const [form, setForm] = useState(blank);
   const [query, setQuery] = useState("");
+  const [managePurposes, setManagePurposes] = useState(false);
+  const purposeList = (masters && masters.purposes) || DEFAULT_INVENTORY_MASTERS.purposes;
+  // Purchase orders that don't have a payment record yet (or belong to the record being edited).
+  const poChoices = purchaseOrders.filter((po) => !payments.some((p) => p.poId === po.id && p.id !== editingId));
+  const pickPO = (poId) => {
+    const po = purchaseOrders.find((x) => x.id === poId);
+    if (!po) { setForm((f) => ({ ...f, poId: "" })); return; }
+    setForm((f) => ({
+      ...f,
+      poId: po.id,
+      party: po.vendorName || f.party,
+      amount: poGrandTotal(po),
+      date: po.date || f.date,
+      reference: po.poNumber,
+      poDetails: (po.items || []).filter((i) => i.description).map((i) => `${i.description} \u00D7 ${i.qty || 0} ${i.unit || ""}`.trim()).join("; "),
+    }));
+  };
 
   // Status shown/aggregated for a row: live-computed from installments for Client
   // Payments, or the plain manual field for Vendor Payments (unchanged behaviour).
@@ -7100,7 +7202,7 @@ function PaymentsTab({ payments, setPayments, partyType, partyRegistrations, ord
       const installments = [...(f.installments || [])];
       const inst = { ...installments[idx], [field]: value };
       const total = Number(f.amount || 0);
-      // Keep % and â‚¹ in sync with each other and with the invoice total, whichever
+      // Keep % and - in sync with each other and with the invoice total, whichever
       // side the user is actually typing into.
       if (field === "percent" && total) {
         inst.amount = String(Math.round((Number(value || 0) / 100) * total));
@@ -7122,7 +7224,7 @@ function PaymentsTab({ payments, setPayments, partyType, partyRegistrations, ord
 
   // Client Payments: only show projects belonging to the client currently
   // selected (matches order.client). Vendor Payments has no such link in the
-  // data â€” a vendor bill can relate to any project â€” so show every project,
+  // data - a vendor bill can relate to any project - so show every project,
   // letting the person pick whichever one this bill is actually for.
   const relevantOrders = isClient
     ? orders.filter((o) => !form.party || (o.client || "").trim().toLowerCase() === form.party.trim().toLowerCase())
@@ -7138,7 +7240,13 @@ function PaymentsTab({ payments, setPayments, partyType, partyRegistrations, ord
   const save = () => {
     if (!form.party || !form.amount) return;
     if (editingId) {
-      setPayments(payments.map((p) => (p.id === editingId ? { ...p, ...form, partyType, id: editingId } : p)));
+      setPayments(payments.map((p) => {
+        if (p.id !== editingId) return p;
+        const merged = { ...p, ...form, partyType, id: editingId };
+        // Purchase-Order-owned fields can't be changed from here.
+        if (p.poId && p.poId === form.poId) { merged.party = p.party; merged.amount = p.amount; merged.date = p.date; merged.reference = p.reference; }
+        return merged;
+      }));
     } else {
       setPayments([...payments, { id: activeId, ...form, partyType }]);
     }
@@ -7182,7 +7290,7 @@ function PaymentsTab({ payments, setPayments, partyType, partyRegistrations, ord
             <Search size={15} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-neutral-400" />
             <input
               className={`${inputCls} pl-8 w-48`}
-              placeholder={`Search ${partyType.toLowerCase()} nameâ€¦`}
+              placeholder={`Search ${partyType.toLowerCase()} name\u2026`}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
@@ -7207,20 +7315,22 @@ function PaymentsTab({ payments, setPayments, partyType, partyRegistrations, ord
           <AddButton onClick={openAdd} text="Add payment" />
         </div>
       </div>
+      {!isClient && <VendorDueAlertInline payments={payments} />}
       <div className={`grid grid-cols-2 gap-4 ${isClient ? "md:grid-cols-5" : "md:grid-cols-4"}`}>
         <Card label={fy.label} value={fmt(fyTotal)} sub={`Total ${partyType.toLowerCase()} this FY`} />
         <Card label="Overdue" value={fmt(fyOverdue)} tone={fyOverdue ? "danger" : "good"} sub={`${fyPayments.filter((p) => displayStatus(p) === "Overdue").length} record(s)`} />
         {isClient && (
-          <Card label="Partially Paid" value={fmt(fyPartial)} tone={fyPartial ? "default" : "good"} sub={`${fyPayments.filter((p) => displayStatus(p) === "Partially Paid").length} record(s) Â· balance due`} />
+          <Card label="Partially Paid" value={fmt(fyPartial)} tone={fyPartial ? "default" : "good"} sub={`${fyPayments.filter((p) => displayStatus(p) === "Partially Paid").length} record(s) \u00B7 balance due`} />
         )}
         <Card label="Pending" value={fmt(fyPending)} sub={`${fyPayments.filter((p) => displayStatus(p) === "Pending").length} record(s)`} />
-        <Card label="Paid" value={fmt(fyPaid)} tone="good" sub={`${fyPayments.filter((p) => displayStatus(p) === "Paid").length} record(s)${isClient ? " Â· amount received" : ""}`} />
+        <Card label="Paid" value={fmt(fyPaid)} tone="good" sub={`${fyPayments.filter((p) => displayStatus(p) === "Paid").length} record(s)${isClient ? " \u00B7 amount received" : ""}`} />
       </div>
       <Table
         emptyMsg={q ? `No ${partyType.toLowerCase()} records match "${query}".` : `No ${partyType.toLowerCase()} payment records yet.`}
         columns={[
           { key: "party", label: "Party" },
-          { key: "orderRef", label: "Project", render: (r) => r.orderRef || "â€”" },
+          ...(!isClient ? [{ key: "poNo", label: "PO No.", render: (r) => (r.poId ? <span className="font-semibold text-neutral-800">{r.reference}</span> : "\u2014") }] : []),
+          { key: "orderRef", label: "Project", render: (r) => r.orderRef || (r.purpose ? <span className="text-neutral-500">{r.purpose} <span className="text-[10px]">(non-project)</span></span> : "\u2014") },
           { key: "type", label: "Payable / Receivable" },
           { key: "amount", label: "Invoice Amount", render: (r) => fmt(r.amount) },
           ...(isClient
@@ -7230,50 +7340,92 @@ function PaymentsTab({ payments, setPayments, partyType, partyRegistrations, ord
               ]
             : []),
           { key: "date", label: "Date" },
-          { key: "dueDate", label: "Invoice due", render: (r) => r.dueDate || "â€”" },
+          { key: "dueDate", label: "Invoice due", render: (r) => r.dueDate || "\u2014" },
           { key: "status", label: "Status", render: (r) => <Pill tone={statusTone[displayStatus(r)]}>{displayStatus(r)}</Pill> },
           { key: "reference", label: "Reference" },
+          ...(!isClient ? [{ key: "poDetails", label: "PO details", render: (r) => (r.poDetails ? <span className="text-xs text-neutral-500 line-clamp-2" title={r.poDetails}>{r.poDetails}</span> : "\u2014") }] : []),
         ]}
         rows={sortedPayments}
-        onDelete={(id) => setPayments(payments.filter((p) => p.id !== id))}
+        onDelete={(id) => {
+          const row = payments.find((p) => p.id === id);
+          if (row?.poId) { window.alert("This record comes from a Purchase Order. Delete the Purchase Order to remove it."); return; }
+          setPayments(payments.filter((p) => p.id !== id));
+        }}
         onEdit={openEdit}
       />
+      {managePurposes && (
+        <ManageListModal
+          title="Manage purchase purposes"
+          items={purposeList}
+          onChange={(list, close) => { if (close) setManagePurposes(false); else setMasters({ ...(masters || DEFAULT_INVENTORY_MASTERS), purposes: list }); }}
+        />
+      )}
       {open && (
         <Modal title={editingId ? "Edit payment record" : "Add payment record"} onClose={() => setOpen(false)}>
           <div className="grid grid-cols-2 gap-3">
-            <PartyPicker
-              key={editingId || activeId}
-              label={`${partyType} name`}
-              value={form.party}
-              onChange={(v) => setForm({ ...form, party: v })}
-              records={partyRecords}
-            />
-            <Field label="Payable / Receivable">
-              <select className={inputCls} value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
-                <option>Payable</option>
-                <option>Receivable</option>
-              </select>
-            </Field>
+            {!isClient && (
+              <div className="col-span-2">
+                <Field label="PO No.">
+                  <select className={inputCls} value={form.poId || ""} onChange={(e) => pickPO(e.target.value)}>
+                    <option value="">&#x2014; Not linked to a Purchase Order (enter manually) &#x2014;</option>
+                    {poChoices.map((po) => (
+                      <option key={po.id} value={po.id}>PO No: {po.poNumber} &#xB7; {po.vendorName || "no vendor"} &#xB7; {fmt(poGrandTotal(po))}</option>
+                    ))}
+                  </select>
+                  {form.poId ? (
+                    <span className="text-[11px] text-neutral-400">Vendor, amount, date and reference follow the Purchase Order &#x2014; edit them in Purchase Orders.</span>
+                  ) : poChoices.length === 0 ? (
+                    <span className="text-[11px] text-neutral-400">Every Purchase Order is already listed in Vendor Payments automatically. Use manual entry for anything else.</span>
+                  ) : null}
+                </Field>
+              </div>
+            )}
+            {!isClient && form.poId ? (
+              <Field label="Vendor name">
+                <div className={`${inputCls} bg-neutral-50 text-neutral-800`}>{form.party || "\u2014"}</div>
+              </Field>
+            ) : (
+              <PartyPicker
+                key={(editingId || activeId) + String(!!form.poId)}
+                label={`${partyType} name`}
+                value={form.party}
+                onChange={(v) => setForm({ ...form, party: v })}
+                records={partyRecords}
+                registry={isClient ? "Client Registration" : "Vendor Registration"}
+              />
+            )}
+            {isClient && (
+              <Field label="Payable / Receivable">
+                <select className={inputCls} value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
+                  <option>Payable</option>
+                  <option>Receivable</option>
+                </select>
+              </Field>
+            )}
             <Field label="Project / Order">
               <select
                 className={inputCls}
-                value={form.orderRef}
+                value={form.nonProject ? "__np__" : form.orderRef}
                 onChange={(e) => {
                   const val = e.target.value;
+                  if (val === "__np__") { setForm((f) => ({ ...f, nonProject: true, orderRef: "" })); return; }
                   const matched = orders.find((o) => o.name === val);
                   setForm((f) => ({
                     ...f,
+                    nonProject: false,
+                    purpose: "",
                     orderRef: val,
-                    // Only auto-fill the amount for Client Payments â€” a project's
+                    // Only auto-fill the amount for Client Payments - a project's
                     // order value is what the client owes you, which has no
                     // bearing on what you separately owe a vendor for it.
                     amount: isClient && matched ? matched.value : f.amount,
                   }));
                 }}
               >
-                <option value="">â€” none / manual amount â€”</option>
+                <option value="">&#x2014; none / manual amount &#x2014;</option>
+                {!isClient && <option value="__np__">Not linked to a project (consumables, office&#x2026;)</option>}
                 {relevantOrders.map((o) => (
-                  <option key={o.id} value={o.name}>{o.name} Â· {fmt(o.value)}</option>
+                  <option key={o.id} value={o.name}>{o.name} &#xB7; {fmt(o.value)}</option>
                 ))}
               </select>
               {isClient && relevantOrders.length === 0 && (
@@ -7282,16 +7434,25 @@ function PaymentsTab({ payments, setPayments, partyType, partyRegistrations, ord
                 </span>
               )}
             </Field>
-            <Field label="Invoice Amount (â‚¹)">
-              <input type="number" className={inputCls} value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
+            {!isClient && form.nonProject && (
+              <MasterSelect
+                label="Purchase purpose (non-project)"
+                value={form.purpose || ""}
+                onChange={(v) => setForm({ ...form, purpose: v })}
+                options={purposeList}
+                onManage={() => setManagePurposes(true)}
+              />
+            )}
+            <Field label="Invoice Amount (&#x20B9;)">
+              <input type="number" className={inputCls} value={form.amount} disabled={!!form.poId} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
               {isClient && form.orderRef && (
-                <span className="text-[11px] text-neutral-400">Auto-filled from {form.orderRef} â€” edit if the actual invoice differs.</span>
+                <span className="text-[11px] text-neutral-400">Auto-filled from {form.orderRef} &#x2014; edit if the actual invoice differs.</span>
               )}
             </Field>
             <Field label="Date">
-              <input type="date" className={inputCls} value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
+              <input type="date" className={inputCls} value={form.date} disabled={!!form.poId} onChange={(e) => setForm({ ...form, date: e.target.value })} />
             </Field>
-            <Field label="Invoice closing date">
+            <Field label="Invoice closing date (due)">
               <input
                 type="date"
                 className={inputCls}
@@ -7310,7 +7471,7 @@ function PaymentsTab({ payments, setPayments, partyType, partyRegistrations, ord
             )}
             <div className="col-span-2">
               <Field label="Reference / invoice no.">
-                <input className={inputCls} value={form.reference} onChange={(e) => setForm({ ...form, reference: e.target.value })} />
+                <input className={inputCls} value={form.reference} disabled={!!form.poId} onChange={(e) => setForm({ ...form, reference: e.target.value })} />
               </Field>
             </div>
           </div>
@@ -7324,7 +7485,7 @@ function PaymentsTab({ payments, setPayments, partyType, partyRegistrations, ord
                 </button>
               </div>
               <p className="text-xs text-neutral-400 mb-2">
-                Split this invoice however that client's terms work â€” e.g. 20% advance + 50% mid + 30% on delivery. Enter each tranche as a % or a fixed â‚¹ amount; the other side fills in automatically.
+                Split this invoice however that client's terms work &#x2014; e.g. 20% advance + 50% mid + 30% on delivery. Enter each tranche as a % or a fixed &#x20B9; amount; the other side fills in automatically.
               </p>
               <div className="space-y-2">
                 {formInstallments.map((inst, idx) => (
@@ -7339,7 +7500,7 @@ function PaymentsTab({ payments, setPayments, partyType, partyRegistrations, ord
                     <input
                       className={`${inputCls} col-span-3 px-2`}
                       type="number"
-                      placeholder="â‚¹ amount"
+                      placeholder="&#x20B9; amount"
                       value={inst.amount}
                       onChange={(e) => updateInstallment(idx, "amount", e.target.value)}
                     />
@@ -7370,7 +7531,7 @@ function PaymentsTab({ payments, setPayments, partyType, partyRegistrations, ord
                 ))}
                 {formInstallments.length === 0 && (
                   <div className="text-center text-[11px] text-neutral-400 py-3 border border-dashed border-neutral-200 rounded-lg">
-                    No installments added yet â€” this invoice will show as Pending until you add one.
+                    No installments added yet &#x2014; this invoice will show as Pending until you add one.
                   </div>
                 )}
               </div>
@@ -7386,7 +7547,7 @@ function PaymentsTab({ payments, setPayments, partyType, partyRegistrations, ord
                 <div className="text-xs text-neutral-500 mt-1.5 flex items-center justify-between flex-wrap gap-1">
                   <span>Status: <strong className="text-neutral-800">{formLiveStatus}</strong></span>
                   {formOverAllocated && (
-                    <span className="text-red-600 font-semibold">âš  Installments add up to more than the invoice amount</span>
+                    <span className="text-red-600 font-semibold">&#x26A0; Installments add up to more than the invoice amount</span>
                   )}
                 </div>
               </div>
@@ -7410,7 +7571,7 @@ function PaymentsPrintLayout({ rows, partyType, isClient, displayStatus, company
       <h1 style={{ fontSize: 20, marginBottom: 2 }}>{company?.name || "Company"}</h1>
       <p style={{ fontSize: 12, color: "#666", marginTop: 0 }}>{company?.address}</p>
       <h2 style={{ fontSize: 16, marginTop: 20 }}>{partyType} Payments Register</h2>
-      <p style={{ fontSize: 12, color: "#666" }}>Total: {fmt(total)} Â· {rows.length} record(s)</p>
+      <p style={{ fontSize: 12, color: "#666" }}>Total: {fmt(total)} &#xB7; {rows.length} record(s)</p>
 
       <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11, marginTop: 12 }}>
         <thead>
@@ -7430,14 +7591,14 @@ function PaymentsPrintLayout({ rows, partyType, isClient, displayStatus, company
           {rows.map((r) => (
             <tr key={r.id} style={{ borderBottom: "1px solid #eee" }}>
               <td style={{ padding: 4 }}>{r.party}</td>
-              <td style={{ padding: 4 }}>{r.orderRef || "â€”"}</td>
+              <td style={{ padding: 4 }}>{r.orderRef || "\u2014"}</td>
               <td style={{ padding: 4, textAlign: "right" }}>{fmt(r.amount)}</td>
               {isClient && <td style={{ padding: 4, textAlign: "right" }}>{fmt(paymentReceived(r))}</td>}
               {isClient && <td style={{ padding: 4, textAlign: "right" }}>{fmt(Number(r.amount || 0) - paymentReceived(r))}</td>}
               <td style={{ padding: 4 }}>{r.date}</td>
-              <td style={{ padding: 4 }}>{r.dueDate || "â€”"}</td>
+              <td style={{ padding: 4 }}>{r.dueDate || "\u2014"}</td>
               <td style={{ padding: 4 }}>{displayStatus(r)}</td>
-              <td style={{ padding: 4 }}>{r.reference || "â€”"}</td>
+              <td style={{ padding: 4 }}>{r.reference || "\u2014"}</td>
             </tr>
           ))}
         </tbody>
@@ -7521,7 +7682,7 @@ function DeliveryDocsTab({ docs, setDocs, company, setCompany, orders, partyRegi
       <div>
         <h2 className="font-bold text-lg text-neutral-900">Delivery Documents</h2>
         <p className="text-xs text-neutral-400 mt-0.5">
-          Generate a delivery challan for goods leaving for a client site â€” print it or save as PDF.
+          Generate a delivery challan for goods leaving for a client site &#x2014; print it or save as PDF.
         </p>
       </div>
 
@@ -7644,7 +7805,7 @@ function DeliveryDocsTab({ docs, setDocs, company, setCompany, orders, partyRegi
               </div>
               <Field label="Link to order/project (optional)">
                 <select className={inputCls} value={form.orderRef} onChange={(e) => setForm({ ...form, orderRef: e.target.value })}>
-                  <option value="">â€” none â€”</option>
+                  <option value="">&#x2014; none &#x2014;</option>
                   {orders.map((o) => (
                     <option key={o.id} value={o.name}>{o.name}</option>
                   ))}
@@ -7739,7 +7900,7 @@ function DeliveryDocsTab({ docs, setDocs, company, setCompany, orders, partyRegi
                     <input
                       type="number"
                       className={`${inputCls} col-span-2`}
-                      placeholder="Rate â‚¹"
+                      placeholder="Rate &#x20B9;"
                       value={it.rate}
                       onChange={(e) => updateItem(idx, "rate", e.target.value)}
                     />
@@ -7953,7 +8114,7 @@ function ChallanPrintLayout({ doc, company, copyLabel }) {
   );
 }
 
-// Renders three copies of the same challan â€” ORIGINAL, DUPLICATE, TRIPLICATE â€”
+// Renders three copies of the same challan - ORIGINAL, DUPLICATE, TRIPLICATE -
 // as one continuous printable document, each starting on its own page.
 function ChallanTripleCopyLayout({ doc, company }) {
   const labels = ["ORIGINAL", "DUPLICATE", "TRIPLICATE"];
@@ -7971,7 +8132,7 @@ function ChallanTripleCopyLayout({ doc, company }) {
 // ---------- PURCHASE ORDERS ----------
 const blankPOItem = () => ({ id: uid(), description: "", hsn: "", qty: "", unit: "pcs", rate: "" });
 
-// Generates the next Purchase Order ID â€” e.g. PO-0001, PO-0002... â€” always
+// Generates the next Purchase Order ID - e.g. PO-0001, PO-0002... - always
 // unique and continuous, based on whatever the highest number used so far is.
 // Still editable by hand in the form, with a live duplicate check either way.
 function nextPoNumber(purchaseOrders) {
@@ -8002,7 +8163,7 @@ function poGrandTotal(po) {
   return subtotal + Math.round(subtotal * rate);
 }
 
-function PurchaseOrderTab({ purchaseOrders, setPurchaseOrders, company, partyRegistrations, setPrintContent, setPrintTitle }) {
+function PurchaseOrderTab({ purchaseOrders, setPurchaseOrders, payments = [], setPayments = () => {}, company, partyRegistrations, setPrintContent, setPrintTitle }) {
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [activeId, setActiveId] = useState(null);
@@ -8041,7 +8202,7 @@ function PurchaseOrderTab({ purchaseOrders, setPurchaseOrders, company, partyReg
   const igst = form.taxType === "IGST" ? taxAmount : 0;
   const grandTotal = subtotal + taxAmount;
 
-  // Live uniqueness check on the PO ID â€” catches manual edits that collide
+  // Live uniqueness check on the PO ID - catches manual edits that collide
   // with an existing one, not just the auto-generated default.
   useEffect(() => {
     if (!form.poNumber.trim()) {
@@ -8051,7 +8212,7 @@ function PurchaseOrderTab({ purchaseOrders, setPurchaseOrders, company, partyReg
     const dup = purchaseOrders.some(
       (p) => p.id !== editingId && p.poNumber.trim().toLowerCase() === form.poNumber.trim().toLowerCase()
     );
-    setPoNumberWarning(dup ? "This Purchase Order ID is already in use â€” it must be unique." : "");
+    setPoNumberWarning(dup ? "This Purchase Order ID is already in use \u2014 it must be unique." : "");
   }, [form.poNumber, purchaseOrders, editingId]);
 
   const save = () => {
@@ -8071,7 +8232,7 @@ function PurchaseOrderTab({ purchaseOrders, setPurchaseOrders, company, partyReg
     <div className="space-y-4">
       <div>
         <h2 className="font-bold text-lg text-neutral-900">Purchase Orders</h2>
-        <p className="text-xs text-neutral-400 mt-0.5">Raise a purchase order for a vendor â€” print it or save as PDF.</p>
+        <p className="text-xs text-neutral-400 mt-0.5">Raise a purchase order for a vendor &#x2014; print it or save as PDF.</p>
       </div>
       <div className="flex justify-end">
         <AddButton onClick={openAdd} text="New purchase order" />
@@ -8089,6 +8250,15 @@ function PurchaseOrderTab({ purchaseOrders, setPurchaseOrders, company, partyReg
           },
           { key: "total", label: "Total", render: (r) => fmt(poGrandTotal(r)) },
           {
+            key: "payStatus",
+            label: "Payment",
+            render: (r) => {
+              const pay = payments.find((p) => p.poId === r.id);
+              if (!pay) return <span className="text-neutral-400">&#x2014;</span>;
+              return <Pill tone={{ Paid: "green", Pending: "amber", Overdue: "red" }[pay.status] || "gray"}>{pay.status}</Pill>;
+            },
+          },
+          {
             key: "download",
             label: "",
             render: (r) => (
@@ -8105,7 +8275,10 @@ function PurchaseOrderTab({ purchaseOrders, setPurchaseOrders, company, partyReg
           },
         ]}
         rows={[...purchaseOrders].sort((a, b) => (a.poNumber < b.poNumber ? 1 : -1))}
-        onDelete={(id) => setPurchaseOrders(purchaseOrders.filter((p) => p.id !== id))}
+        onDelete={(id) => {
+          setPurchaseOrders(purchaseOrders.filter((p) => p.id !== id));
+          setPayments((prev) => prev.filter((p) => p.poId !== id)); // remove its Vendor Payments record too
+        }}
         onEdit={openEdit}
       />
 
@@ -8117,7 +8290,7 @@ function PurchaseOrderTab({ purchaseOrders, setPurchaseOrders, company, partyReg
               {poNumberWarning ? (
                 <span className="text-xs text-red-600">{poNumberWarning}</span>
               ) : (
-                <span className="text-[11px] text-neutral-400">Auto-generated, unique, and continuous â€” edit only if you need a custom format.</span>
+                <span className="text-[11px] text-neutral-400">Auto-generated, unique, and continuous &#x2014; edit only if you need a custom format.</span>
               )}
             </Field>
             <Field label="Date">
@@ -8213,7 +8386,7 @@ function PurchaseOrderTab({ purchaseOrders, setPurchaseOrders, company, partyReg
                   <input
                     type="number"
                     className={`${inputCls} col-span-2`}
-                    placeholder="Rate â‚¹"
+                    placeholder="Rate &#x20B9;"
                     value={it.rate}
                     onChange={(e) => updateItem(idx, "rate", e.target.value)}
                   />
@@ -8304,7 +8477,7 @@ function PurchaseOrderPrintLayout({ po, company }) {
         <div>
           <h1 style={{ fontSize: 20, marginBottom: 2 }}>{company?.name || "Company"}</h1>
           <p style={{ fontSize: 12, color: "#666", margin: 0 }}>{company?.address}</p>
-          <p style={{ fontSize: 12, color: "#666", margin: 0 }}>GSTIN: {company?.gstin || "â€”"}</p>
+          <p style={{ fontSize: 12, color: "#666", margin: 0 }}>GSTIN: {company?.gstin || "\u2014"}</p>
         </div>
         <div style={{ textAlign: "right" }}>
           <h2 style={{ fontSize: 18, margin: 0 }}>PURCHASE ORDER</h2>
@@ -8318,11 +8491,11 @@ function PurchaseOrderPrintLayout({ po, company }) {
           <p style={{ fontSize: 12, fontWeight: "bold", marginBottom: 2 }}>Vendor</p>
           <p style={{ fontSize: 12, margin: 0 }}>{po.vendorName}</p>
           <p style={{ fontSize: 12, margin: 0, color: "#666" }}>{po.vendorAddress}</p>
-          <p style={{ fontSize: 12, margin: 0, color: "#666" }}>GSTIN: {po.vendorGstin || "â€”"}</p>
+          <p style={{ fontSize: 12, margin: 0, color: "#666" }}>GSTIN: {po.vendorGstin || "\u2014"}</p>
         </div>
         <div style={{ textAlign: "right" }}>
           <p style={{ fontSize: 12, fontWeight: "bold", marginBottom: 2 }}>Deliver to</p>
-          <p style={{ fontSize: 12, margin: 0, color: "#666" }}>{po.deliveryAddress || company?.address || "â€”"}</p>
+          <p style={{ fontSize: 12, margin: 0, color: "#666" }}>{po.deliveryAddress || company?.address || "\u2014"}</p>
         </div>
       </div>
 
@@ -8341,7 +8514,7 @@ function PurchaseOrderPrintLayout({ po, company }) {
           {(po.items || []).map((it) => (
             <tr key={it.id} style={{ borderBottom: "1px solid #eee" }}>
               <td style={{ padding: 6 }}>{it.description}</td>
-              <td style={{ padding: 6 }}>{it.hsn || "â€”"}</td>
+              <td style={{ padding: 6 }}>{it.hsn || "\u2014"}</td>
               <td style={{ padding: 6, textAlign: "right" }}>{it.qty}</td>
               <td style={{ padding: 6 }}>{it.unit}</td>
               <td style={{ padding: 6, textAlign: "right" }}>{fmt(it.rate)}</td>
@@ -8492,8 +8665,8 @@ function PayrollDashboard({ rows, month, setMonth, slips, setSlips, company, isA
   // Remembered in this browser so it doesn't have to be retyped every month.
   const MAIL_KEY = "nova-payslip-mail-template";
   const DEFAULT_MAIL = {
-    subject: "Payslip for {month} â€“ {company}",
-    body: "Dear {name},\n\nPlease find attached your payslip for {month}.\n\nRegards,\nHR â€“ {company}",
+    subject: "Payslip for {month} \u2013 {company}",
+    body: "Dear {name},\n\nPlease find attached your payslip for {month}.\n\nRegards,\nHR \u2013 {company}",
   };
   const [mail, setMail] = useState(() => {
     try { const v = JSON.parse(localStorage.getItem(MAIL_KEY) || "null"); return v && v.subject !== undefined ? v : DEFAULT_MAIL; } catch { return DEFAULT_MAIL; }
@@ -8501,7 +8674,7 @@ function PayrollDashboard({ rows, month, setMonth, slips, setSlips, company, isA
   const updateMail = (patch) => {
     const next = { ...mail, ...patch };
     setMail(next);
-    try { localStorage.setItem(MAIL_KEY, JSON.stringify(next)); } catch { /* storage unavailable â€” message just isn't remembered */ }
+    try { localStorage.setItem(MAIL_KEY, JSON.stringify(next)); } catch { /* storage unavailable - message just isn't remembered */ }
   };
   const [downloading, setDownloading] = useState(false);
 
@@ -8521,7 +8694,7 @@ function PayrollDashboard({ rows, month, setMonth, slips, setSlips, company, isA
   const pendingMail = generated - sent - failed;
 
   // Overall progress = average of the five checklist steps, each counted by how many
-  // employees have completed it â€” so 100% is reached only once every payslip is sent.
+  // employees have completed it - so 100% is reached only once every payslip is sent.
   const stepFractions = total
     ? [1, generated / total, paid / total, generated / total, sent / total]
     : [0, 0, 0, 0, 0];
@@ -8560,7 +8733,7 @@ function PayrollDashboard({ rows, month, setMonth, slips, setSlips, company, isA
       .replace(/\{net\}/gi, fmt(r.net))
       .replace(/\{company\}/gi, company?.name || "");
   // Opens a Gmail compose window in the browser with To / Subject / Message already filled in.
-  // Gmail can't be given an attachment from a web page â€” the PDF is attached by hand before Send.
+  // Gmail can't be given an attachment from a web page - the PDF is attached by hand before Send.
   const openGmail = (r) => {
     const url = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(r.emp.email)}&su=${encodeURIComponent(fillTemplate(mail.subject, r))}&body=${encodeURIComponent(fillTemplate(mail.body, r))}`;
     window.open(url, "_blank", "noopener,noreferrer");
@@ -8601,7 +8774,7 @@ function PayrollDashboard({ rows, month, setMonth, slips, setSlips, company, isA
         {/* Payroll amount splitup */}
         <DashCard tint>
           <div className="flex items-center justify-between mb-4">
-            <div className="font-bold text-neutral-900">{monthTitle(month)} Payroll â€“ Payroll Amount Splitup</div>
+            <div className="font-bold text-neutral-900">{monthTitle(month)} Payroll &#x2013; Payroll Amount Splitup</div>
             <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${statusTone}`}>{status}</span>
           </div>
           <div className="grid grid-cols-2 gap-4">
@@ -8674,12 +8847,12 @@ function PayrollDashboard({ rows, month, setMonth, slips, setSlips, company, isA
       </div>
 
       {deliveryOpen && (
-        <Modal title={`Send payslips â€“ ${monthTitle(month)}`} onClose={() => setDeliveryOpen(false)} wide>
+        <Modal title={`Send payslips \u2013 ${monthTitle(month)}`} onClose={() => setDeliveryOpen(false)} wide>
           <div className="space-y-4">
             <div className="flex items-start gap-2 bg-sky-50 border border-sky-200 rounded-lg p-3 text-xs text-sky-800">
               <Info size={14} className="mt-0.5 shrink-0" />
               <span>
-                1) Write the message once below. 2) For each employee: <b>PDF</b> to get the payslip file, then <b>Open Gmail</b> â€” a draft opens with their Mail ID and your message, attach the payslip and press Send.
+                1) Write the message once below. 2) For each employee: <b>PDF</b> to get the payslip file, then <b>Open Gmail</b> &#x2014; a draft opens with their Mail ID and your message, attach the payslip and press Send.
                 3) Set the status to <b>Sent</b>. Gmail opens in the account you're signed in to in this browser.
               </span>
             </div>
@@ -8703,7 +8876,7 @@ function PayrollDashboard({ rows, month, setMonth, slips, setSlips, company, isA
                     <div className="min-w-0">
                       <div className="font-semibold text-neutral-800 truncate">{r.emp.name}</div>
                       <div className="text-[11px] text-neutral-400">
-                        {r.emp.email ? r.emp.email : <span className="text-amber-600">Mail ID missing â€” add it in Employee Master Data</span>} Â· Net {fmt(r.net)}
+                        {r.emp.email ? r.emp.email : <span className="text-amber-600">Mail ID missing &#x2014; add it in Employee Master Data</span>} &#xB7; Net {fmt(r.net)}
                       </div>
                     </div>
                     <div className="flex items-center gap-3">
@@ -8730,7 +8903,7 @@ function PayrollDashboard({ rows, month, setMonth, slips, setSlips, company, isA
             <div className="flex justify-between items-center flex-wrap gap-2">
               <button onClick={downloadAll} disabled={generated === 0 || downloading}
                 className="inline-flex items-center gap-1.5 border border-neutral-300 hover:border-red-400 hover:text-red-600 disabled:opacity-40 text-neutral-700 text-xs font-semibold px-3 py-2 rounded-lg">
-                <Printer size={13} /> {downloading ? "Preparingâ€¦" : "Download all payslips"}
+                <Printer size={13} /> {downloading ? "Preparing\u2026" : "Download all payslips"}
               </button>
               <button onClick={markAllSent} disabled={pendingMail === 0}
                 className="inline-flex items-center gap-1.5 bg-red-600 disabled:bg-neutral-300 hover:bg-red-700 text-white text-xs font-semibold px-3 py-2 rounded-lg">
@@ -8815,7 +8988,7 @@ function PayrollTab({ slips, setSlips, employees, attendance, company, isAdmin, 
     setOpen(false);
   };
 
-  const nameFor = (rowId) => employees.find((e) => e.id === rowId)?.name || "â€”";
+  const nameFor = (rowId) => employees.find((e) => e.id === rowId)?.name || "\u2014";
   const totalOf = (s) => {
     const g = EARNINGS_FIELDS.reduce((sum, f) => sum + Number(s.earnings?.[f.key] || 0), 0);
     const d = DEDUCTION_FIELDS.reduce((sum, f) => sum + Number(s.deductions?.[f.key] || 0), 0);
@@ -8861,7 +9034,7 @@ function PayrollTab({ slips, setSlips, employees, attendance, company, isAdmin, 
         <div>
           <h2 className="font-bold text-lg text-neutral-900">Payroll</h2>
           <p className="text-xs text-neutral-400 mt-0.5">
-            Every current employee, merged live with Attendance â€” pick a month to see who's generated and who isn't.
+            Every current employee, merged live with Attendance &#x2014; pick a month to see who's generated and who isn't.
           </p>
         </div>
         <AddButton onClick={openAdd} text="New salary slip" />
@@ -8875,7 +9048,7 @@ function PayrollTab({ slips, setSlips, employees, attendance, company, isAdmin, 
       <Table
         emptyMsg="Add employees first (Employee Master Data tab) to see them here."
         columns={[
-          { key: "empId", label: "Emp ID", render: (r) => r.emp.employeeId || "â€”" },
+          { key: "empId", label: "Emp ID", render: (r) => r.emp.employeeId || "\u2014" },
           { key: "employee", label: "Employee", render: (r) => r.emp.name },
           { key: "gross", label: "Gross", render: (r) => fmt(r.gross) },
           { key: "deductions", label: "Deductions", render: (r) => fmt(r.deductions) },
@@ -8910,7 +9083,7 @@ function PayrollTab({ slips, setSlips, employees, attendance, company, isAdmin, 
         hideActions
       />
 
-      <h3 className="font-semibold text-sm text-neutral-600 mt-6">Generated slips â€” {monthTitle(overviewMonth)}</h3>
+      <h3 className="font-semibold text-sm text-neutral-600 mt-6">Generated slips &#x2014; {monthTitle(overviewMonth)}</h3>
       <Table
         emptyMsg={`No salary slips generated for ${monthTitle(overviewMonth)} yet.`}
         columns={[
@@ -8948,7 +9121,7 @@ function PayrollTab({ slips, setSlips, employees, attendance, company, isAdmin, 
             <div className="grid grid-cols-2 gap-3">
               <Field label="Employee">
                 <select className={inputCls} value={form.employeeRowId} onChange={(e) => onEmployeeChange(e.target.value)}>
-                  <option value="">â€” select â€”</option>
+                  <option value="">&#x2014; select &#x2014;</option>
                   {employees.map((e) => (
                     <option key={e.id} value={e.id}>{e.name}</option>
                   ))}
@@ -8961,19 +9134,19 @@ function PayrollTab({ slips, setSlips, employees, attendance, company, isAdmin, 
 
             {selectedEmployee && (
               <div className="bg-neutral-50 border border-neutral-200 rounded-lg p-3 text-xs text-neutral-600 grid grid-cols-2 gap-x-4 gap-y-1">
-                <div><strong>Emp ID:</strong> {selectedEmployee.employeeId || "â€”"}</div>
-                <div><strong>Department:</strong> {selectedEmployee.department || "â€”"}</div>
-                <div><strong>Designation:</strong> {selectedEmployee.role || "â€”"}</div>
-                <div><strong>Work status:</strong> {selectedEmployee.workStatus || "â€”"}</div>
-                <div><strong>DOJ:</strong> {selectedEmployee.joiningDate || "â€”"}</div>
-                <div><strong>Bank:</strong> {selectedEmployee.bankName || "â€”"} {selectedEmployee.accountNumber ? `(${selectedEmployee.accountNumber})` : ""}</div>
-                <div><strong>IFSC:</strong> {selectedEmployee.ifsc || "â€”"}</div>
-                <div><strong>UAN (PF):</strong> {selectedEmployee.pfNumber || "â€”"}</div>
-                <div><strong>ESI No.:</strong> {selectedEmployee.esiNumber || "â€”"}</div>
-                <div><strong>PAN:</strong> {selectedEmployee.pan || "â€”"}</div>
+                <div><strong>Emp ID:</strong> {selectedEmployee.employeeId || "\u2014"}</div>
+                <div><strong>Department:</strong> {selectedEmployee.department || "\u2014"}</div>
+                <div><strong>Designation:</strong> {selectedEmployee.role || "\u2014"}</div>
+                <div><strong>Work status:</strong> {selectedEmployee.workStatus || "\u2014"}</div>
+                <div><strong>DOJ:</strong> {selectedEmployee.joiningDate || "\u2014"}</div>
+                <div><strong>Bank:</strong> {selectedEmployee.bankName || "\u2014"} {selectedEmployee.accountNumber ? `(${selectedEmployee.accountNumber})` : ""}</div>
+                <div><strong>IFSC:</strong> {selectedEmployee.ifsc || "\u2014"}</div>
+                <div><strong>UAN (PF):</strong> {selectedEmployee.pfNumber || "\u2014"}</div>
+                <div><strong>ESI No.:</strong> {selectedEmployee.esiNumber || "\u2014"}</div>
+                <div><strong>PAN:</strong> {selectedEmployee.pan || "\u2014"}</div>
                 {att && (
                   <div className="col-span-2 pt-1 border-t border-neutral-200 mt-1">
-                    <strong>Attendance this month:</strong> Present {att.present} Â· Half-day {att.halfDay} Â· CL (YTD) {att.clYear}/{LEAVE_LIMITS.CL} Â· ML (YTD) {att.mlYear}/{LEAVE_LIMITS.ML} Â· Permission (month) {att.permission}/{LEAVE_LIMITS.Permission}{" "}
+                    <strong>Attendance this month:</strong> Present {att.present} &#xB7; Half-day {att.halfDay} &#xB7; CL (YTD) {att.clYear}/{LEAVE_LIMITS.CL} &#xB7; ML (YTD) {att.mlYear}/{LEAVE_LIMITS.ML} &#xB7; Permission (month) {att.permission}/{LEAVE_LIMITS.Permission}{" "}
                     <button onClick={suggestLeaveDeduction} className="ml-2 text-red-600 font-semibold hover:text-red-700">
                       Suggest leave deduction
                     </button>
@@ -9095,8 +9268,8 @@ function SalarySlipPrintLayout({ slip, employee, company }) {
       <table style={{ width: "100%", borderCollapse: "collapse", marginBottom: "12px" }}>
         <thead>
           <tr style={{ background: "#f3f3f3" }}>
-            <th style={cell}>Earnings</th><th style={{ ...cell, textAlign: "right" }}>Amount (â‚¹)</th>
-            <th style={cell}>Deductions</th><th style={{ ...cell, textAlign: "right" }}>Amount (â‚¹)</th>
+            <th style={cell}>Earnings</th><th style={{ ...cell, textAlign: "right" }}>Amount (&#x20B9;)</th>
+            <th style={cell}>Deductions</th><th style={{ ...cell, textAlign: "right" }}>Amount (&#x20B9;)</th>
           </tr>
         </thead>
         <tbody>
@@ -9219,7 +9392,7 @@ function LegalDocsTab({ docs, setDocs, customCategories, setCustomCategories }) 
       <div>
         <h2 className="font-bold text-lg text-neutral-900">Legal Documents</h2>
         <p className="text-xs text-neutral-400 mt-0.5">
-          Company-wide records â€” incorporation certificate, GST certificate, lease agreement, and other documents not tied to a specific transaction.
+          Company-wide records &#x2014; incorporation certificate, GST certificate, lease agreement, and other documents not tied to a specific transaction.
         </p>
       </div>
 
@@ -9290,7 +9463,7 @@ function LegalDocsTab({ docs, setDocs, customCategories, setCustomCategories }) 
                 }}
               >
                 {allCategories.map((c) => <option key={c}>{c}</option>)}
-                <option value="__new__">+ Add new categoryâ€¦</option>
+                <option value="__new__">+ Add new category&#x2026;</option>
               </select>
               {showNewCategory && (
                 <div className="flex gap-2 mt-1.5">
@@ -9310,7 +9483,7 @@ function LegalDocsTab({ docs, setDocs, customCategories, setCustomCategories }) 
                 </div>
               )}
               {!showNewCategory && (
-                <span className="text-[11px] text-neutral-400">Don't see the right one? Pick "+ Add new categoryâ€¦" â€” it'll be saved for next time.</span>
+                <span className="text-[11px] text-neutral-400">Don't see the right one? Pick "+ Add new category&#x2026;" &#x2014; it'll be saved for next time.</span>
               )}
             </Field>
             <Field label="Issue date">
@@ -9340,9 +9513,9 @@ function formatGSTIN(raw) {
   return raw.replace(/[^a-zA-Z0-9]/g, "").toUpperCase().slice(0, 15);
 }
 const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
-// Enforces the GSTIN shape live, position by position â€” same approach as
+// Enforces the GSTIN shape live, position by position - same approach as
 // formatPanStrict, since a GSTIN literally has a PAN embedded inside it
-// (positions 3â€“12): 2 digits (state code) + 5 letters + 4 digits + 1 letter
+// (positions 3-12): 2 digits (state code) + 5 letters + 4 digits + 1 letter
 // (that's the embedded PAN) + 1 entity code (1-9 or A-Z) + a fixed "Z" +
 // 1 checksum character. A wrong-type keystroke for the current position is
 // simply dropped instead of being accepted and only flagged later.
@@ -9390,9 +9563,9 @@ const blankPartyReg = () => ({
 });
 
 // ---- Client / Vendor Excel import ----
-// Today the sheet has ONE column â€” "Company Name" â€” and every other detail is
+// Today the sheet has ONE column - "Company Name" - and every other detail is
 // filled in later in the app. The importer is alias-driven for every registration
-// field though, so when the sheet grows (GSTIN, address, bank details, contactsâ€¦)
+// field though, so when the sheet grows (GSTIN, address, bank details, contacts-)
 // those columns are picked up automatically with no code change. A column the app
 // doesn't recognise is simply never read.
 const PARTY_IMPORT_ALIASES = {
@@ -9420,7 +9593,7 @@ function downloadPartyTemplate() {
 
 // Reads an uploaded workbook (.xlsx/.xls/.csv) and adds every company as a new
 // registration of `partyType` (the Client / Vendor view that's open). A name that
-// is already registered under that type â€” or repeated within the file â€” is skipped
+// is already registered under that type - or repeated within the file - is skipped
 // rather than duplicated, so re-uploading the same file is safe.
 async function parsePartyExcelFile(file, partyType, existing) {
   const buf = await file.arrayBuffer();
@@ -9443,7 +9616,7 @@ async function parsePartyExcelFile(file, partyType, existing) {
     };
     let name = get("name");
     // A one-column sheet whose header isn't a recognised name (e.g. "Vendors")
-    // still works â€” the first column is taken as the company name.
+    // still works - the first column is taken as the company name.
     if (!name && Object.keys(row).length) name = String(Object.values(row)[0] ?? "").trim();
     if (!name) { blank += 1; return; }
     const key = partyNameKey(name);
@@ -9521,7 +9694,7 @@ function PartyRegistrationTab({ registrations, setRegistrations, company, setPri
   const clientCount = registrations.filter((r) => r.partyType === "Client").length;
   const vendorCount = registrations.filter((r) => r.partyType === "Vendor").length;
 
-  // Everything below is scoped to whichever type is selected in the dropdown â€”
+  // Everything below is scoped to whichever type is selected in the dropdown -
   // switching it changes the whole view, not just a filter on top of a mixed list.
   const viewRegistrations = registrations.filter((r) => r.partyType === viewType);
   const viewMsmeCount = viewRegistrations.filter((r) => r.msmeStatus === "MSME").length;
@@ -9552,7 +9725,7 @@ function PartyRegistrationTab({ registrations, setRegistrations, company, setPri
             <Search size={15} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-neutral-400" />
             <input
               className={`${inputCls} pl-8 w-56`}
-              placeholder={`Search ${viewType.toLowerCase()}â€¦`}
+              placeholder={`Search ${viewType.toLowerCase()}\u2026`}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
@@ -9570,7 +9743,7 @@ function PartyRegistrationTab({ registrations, setRegistrations, company, setPri
         </button>
         <label className="inline-flex items-center gap-1.5 bg-white border border-neutral-300 hover:border-red-400 text-sm font-semibold px-4 py-2 rounded-lg transition cursor-pointer" title={`Companies in the file are added as ${viewType.toLowerCase()}s`}>
           {importing ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}
-          {importing ? "Importingâ€¦" : `Import ${viewType.toLowerCase()}s from Excel`}
+          {importing ? "Importing\u2026" : `Import ${viewType.toLowerCase()}s from Excel`}
           <input type="file" accept=".xlsx,.xls,.csv" className="hidden" disabled={importing} onChange={handleImportFile} />
         </label>
         <button
@@ -9598,7 +9771,7 @@ function PartyRegistrationTab({ registrations, setRegistrations, company, setPri
             <div className="flex items-start gap-2">
               <CheckCircle2 size={16} className="mt-0.5 shrink-0" />
               <span>
-                Import complete â€” {importResult.added} {importResult.partyType.toLowerCase()}{importResult.added === 1 ? "" : "s"} added
+                Import complete &#x2014; {importResult.added} {importResult.partyType.toLowerCase()}{importResult.added === 1 ? "" : "s"} added
                 {importResult.duplicates > 0 && `, ${importResult.duplicates} skipped (already registered or repeated in the file)`}
                 {importResult.blank > 0 && `, ${importResult.blank} empty row${importResult.blank === 1 ? "" : "s"} skipped`}
                 {" "}out of {importResult.totalRows} row{importResult.totalRows === 1 ? "" : "s"} in the file. Open any entry to fill in GSTIN, bank and contact details.
@@ -9610,7 +9783,7 @@ function PartyRegistrationTab({ registrations, setRegistrations, company, setPri
       )}
 
       <div className="grid grid-cols-2 gap-4">
-        <Card label={`${viewType}s Registered`} value={viewRegistrations.length} sub={`Out of ${registrations.length} total â€” ${clientCount} Clients Â· ${vendorCount} Vendors`} />
+        <Card label={`${viewType}s Registered`} value={viewRegistrations.length} sub={`Out of ${registrations.length} total \u2014 ${clientCount} Clients \u00B7 ${vendorCount} Vendors`} />
         <Card label={`${viewType} MSME`} value={viewMsmeCount} tone={viewMsmeCount ? "good" : "default"} sub={`${viewNonMsmeCount} Non-MSME`} />
       </div>
 
@@ -9624,8 +9797,8 @@ function PartyRegistrationTab({ registrations, setRegistrations, company, setPri
           { key: "name", label: "Name" },
           { key: "gstin", label: "GSTIN" },
           { key: "msmeStatus", label: "MSME Status", render: (r) => <Pill tone={r.msmeStatus === "MSME" ? "green" : "gray"}>{r.msmeStatus}</Pill> },
-          { key: "authority1Name", label: "Primary Contact", render: (r) => r.authority1Name ? `${r.authority1Name} (${r.authority1Contact || "â€”"})` : "â€”" },
-          { key: "authority2Name", label: "Secondary Contact", render: (r) => r.authority2Name ? `${r.authority2Name} (${r.authority2Contact || "â€”"})` : "â€”" },
+          { key: "authority1Name", label: "Primary Contact", render: (r) => r.authority1Name ? `${r.authority1Name} (${r.authority1Contact || "\u2014"})` : "\u2014" },
+          { key: "authority2Name", label: "Secondary Contact", render: (r) => r.authority2Name ? `${r.authority2Name} (${r.authority2Contact || "\u2014"})` : "\u2014" },
           {
             key: "download",
             label: "",
@@ -9676,7 +9849,7 @@ function PartyRegistrationTab({ registrations, setRegistrations, company, setPri
               />
               <span className="text-[11px] text-neutral-400">Format: 2 digits + 5 letters + 4 digits + 1 letter + entity code + "Z" + checksum.</span>
               {form.gstin && form.gstin.length < 15 && (
-                <span className="text-xs text-amber-600">GSTIN must be exactly 15 characters â€” {15 - form.gstin.length} more needed.</span>
+                <span className="text-xs text-amber-600">GSTIN must be exactly 15 characters &#x2014; {15 - form.gstin.length} more needed.</span>
               )}
             </Field>
             <Field label="MSME Status">
@@ -9791,11 +9964,11 @@ function PartyRegistrationListPrintLayout({ registrations, viewType, company }) 
           {registrations.map((r) => (
             <tr key={r.id} style={{ borderBottom: "1px solid #eee" }}>
               <td style={{ padding: 4 }}>{r.name}</td>
-              <td style={{ padding: 4 }}>{r.gstin || "â€”"}</td>
+              <td style={{ padding: 4 }}>{r.gstin || "\u2014"}</td>
               <td style={{ padding: 4 }}>{r.msmeStatus}</td>
-              <td style={{ padding: 4 }}>{r.authority1Name ? `${r.authority1Name} (${r.authority1Contact || "â€”"})` : "â€”"}</td>
-              <td style={{ padding: 4 }}>{r.authority2Name ? `${r.authority2Name} (${r.authority2Contact || "â€”"})` : "â€”"}</td>
-              <td style={{ padding: 4 }}>{r.bankName ? `${r.bankName} Â· ${r.accountNumber || "â€”"}` : "â€”"}</td>
+              <td style={{ padding: 4 }}>{r.authority1Name ? `${r.authority1Name} (${r.authority1Contact || "\u2014"})` : "\u2014"}</td>
+              <td style={{ padding: 4 }}>{r.authority2Name ? `${r.authority2Name} (${r.authority2Contact || "\u2014"})` : "\u2014"}</td>
+              <td style={{ padding: 4 }}>{r.bankName ? `${r.bankName} \u00B7 ${r.accountNumber || "\u2014"}` : "\u2014"}</td>
             </tr>
           ))}
         </tbody>
@@ -9833,7 +10006,7 @@ function blankWorkflowRecord(orderId) {
 }
 
 function ProjectCompletionPrintLayout({ order, rec, employees, company }) {
-  const empName = (id) => employees.find((e) => e.id === id)?.name || "â€”";
+  const empName = (id) => employees.find((e) => e.id === id)?.name || "\u2014";
   const labelCell = { border: "1px solid #ddd", padding: "6px", fontSize: "12px", background: "#f8f8f8", fontWeight: "bold", width: "22%" };
   const cell = { border: "1px solid #ddd", padding: "6px", fontSize: "12px" };
   const dispatchDate = rec.stages.completed.date;
@@ -9877,10 +10050,10 @@ function ProjectCompletionPrintLayout({ order, rec, employees, company }) {
             return (
               <tr key={s.key}>
                 <td style={cell}>{s.label}</td>
-                <td style={cell}>{st.responsibleId ? empName(st.responsibleId) : "â€”"}</td>
-                <td style={cell}>{st.remarks || "â€”"}</td>
-                <td style={cell}>{st.pmApprovedBy ? `${empName(st.pmApprovedBy)} (${st.pmApprovalDate})` : "â€”"}</td>
-                <td style={cell}>{st.date || "â€”"}</td>
+                <td style={cell}>{st.responsibleId ? empName(st.responsibleId) : "\u2014"}</td>
+                <td style={cell}>{st.remarks || "\u2014"}</td>
+                <td style={cell}>{st.pmApprovedBy ? `${empName(st.pmApprovedBy)} (${st.pmApprovalDate})` : "\u2014"}</td>
+                <td style={cell}>{st.date || "\u2014"}</td>
               </tr>
             );
           })}
@@ -9908,7 +10081,7 @@ function ProductionWorkflowTab({ orders, setOrders, employees, workflow, setWork
   const [detailOrderId, setDetailOrderId] = useState(null);
 
   // Material Requests: a way for whoever's running the project to flag "we
-  // need more thinner/resin/clear coat for this job" â€” visible directly in
+  // need more thinner/resin/clear coat for this job" - visible directly in
   // the Inventory tab so the Purchase Manager sees it and can order it in.
   const [matReqForm, setMatReqForm] = useState({ itemName: "", qty: "", unit: "", note: "" });
   const projectRequests = detailOrderId ? materialRequests.filter((r) => r.orderId === detailOrderId) : [];
@@ -9935,7 +10108,7 @@ function ProductionWorkflowTab({ orders, setOrders, employees, workflow, setWork
   };
 
   // The link: any order without a workflow record yet gets one automatically,
-  // starting at the Marketing stage â€” this is what makes new Orders/Projects
+  // starting at the Marketing stage - this is what makes new Orders/Projects
   // entries show up here without any manual setup.
   useEffect(() => {
     const missing = orders.filter((o) => !workflow.some((w) => w.orderId === o.id));
@@ -10023,13 +10196,13 @@ function ProductionWorkflowTab({ orders, setOrders, employees, workflow, setWork
       <div>
         <h2 className="font-bold text-lg text-neutral-900">Production Workflow</h2>
         <p className="text-xs text-neutral-400 mt-0.5">
-          Every order from Orders/Projects flows through here automatically â€” click a card to move it forward and log remarks.
+          Every order from Orders/Projects flows through here automatically &#x2014; click a card to move it forward and log remarks.
         </p>
       </div>
 
       {orders.length === 0 ? (
         <div className="text-center text-neutral-400 text-sm py-14 border border-dashed border-neutral-200 rounded-xl">
-          Add an order in Orders/Projects first â€” it'll appear here in Marketing automatically.
+          Add an order in Orders/Projects first &#x2014; it'll appear here in Marketing automatically.
         </div>
       ) : (
         <div className="flex gap-3 overflow-x-auto pb-2">
@@ -10041,7 +10214,7 @@ function ProductionWorkflowTab({ orders, setOrders, employees, workflow, setWork
                 <div className="px-2 py-1.5 mb-2">
                   <div className={`text-xs font-bold uppercase tracking-wide ${sc.header}`}>{stage.label}</div>
                   <div className="text-[11px] text-neutral-400">
-                    {stage.desc} Â· <span className={`inline-block px-1.5 py-0.5 rounded-full font-semibold ${sc.badge}`}>{colOrders.length}</span>
+                    {stage.desc} &#xB7; <span className={`inline-block px-1.5 py-0.5 rounded-full font-semibold ${sc.badge}`}>{colOrders.length}</span>
                   </div>
                 </div>
                 <div className="space-y-2">
@@ -10059,7 +10232,7 @@ function ProductionWorkflowTab({ orders, setOrders, employees, workflow, setWork
                         <div className="text-xs text-neutral-500 mb-1">{o.client}</div>
                         {o.deadline && <div className="text-[11px] text-neutral-400">Deadline: {o.deadline}</div>}
                         {stageData?.responsibleId && (
-                          <div className="text-[11px] text-neutral-500 mt-1">ðŸ‘¤ {empName(stageData.responsibleId)}</div>
+                          <div className="text-[11px] text-neutral-500 mt-1">&#xD83D;&#xDC64; {empName(stageData.responsibleId)}</div>
                         )}
                         {stageData?.remarks && (
                           <div className="text-[11px] text-neutral-500 mt-1 line-clamp-2">"{stageData.remarks}"</div>
@@ -10090,11 +10263,11 @@ function ProductionWorkflowTab({ orders, setOrders, employees, workflow, setWork
       )}
 
       {detailOrder && detailRec && (
-        <Modal title={`${detailOrder.name} â€” Production Workflow`} onClose={() => setDetailOrderId(null)}>
+        <Modal title={`${detailOrder.name} \u2014 Production Workflow`} onClose={() => setDetailOrderId(null)}>
           <div className="flex items-start justify-between gap-3 mb-4">
             <div className="text-xs text-neutral-500">
               Client: <strong className="text-neutral-700">{detailOrder.client}</strong>
-              {detailOrder.deadline && <> Â· Deadline: <strong className="text-neutral-700">{detailOrder.deadline}</strong></>}
+              {detailOrder.deadline && <> &#xB7; Deadline: <strong className="text-neutral-700">{detailOrder.deadline}</strong></>}
             </div>
             {detailRec.stages.completed.status === "Done" && (
               <button
@@ -10130,7 +10303,7 @@ function ProductionWorkflowTab({ orders, setOrders, employees, workflow, setWork
                           : "bg-neutral-200 text-neutral-500"
                       }`}
                     >
-                      {isDone ? "âœ“" : i + 1}
+                      {isDone ? "\u2713" : i + 1}
                     </div>
                     <div className={`text-[10px] mt-1 w-16 text-center leading-tight ${isCurrent ? "text-red-600 font-semibold" : "text-neutral-400"}`}>
                       {s.label}
@@ -10157,7 +10330,7 @@ function ProductionWorkflowTab({ orders, setOrders, employees, workflow, setWork
                     value={st.responsibleId}
                     onChange={(e) => updateStageField(detailOrder.id, stage.key, "responsibleId", e.target.value)}
                   >
-                    <option value="">â€” none â€”</option>
+                    <option value="">&#x2014; none &#x2014;</option>
                     {employees.map((e) => (
                       <option key={e.id} value={e.id}>{e.name}</option>
                     ))}
@@ -10168,7 +10341,7 @@ function ProductionWorkflowTab({ orders, setOrders, employees, workflow, setWork
                     className={inputCls}
                     value={st.remarks}
                     onChange={(e) => updateStageField(detailOrder.id, stage.key, "remarks", e.target.value)}
-                    placeholder="Requirement notes, approval remarks, QC notesâ€¦"
+                    placeholder="Requirement notes, approval remarks, QC notes&#x2026;"
                   />
                 </Field>
                 <AttachmentsField recordId={`${detailOrder.id}-${stage.key}`} label="Attachments (CAD file, inspection sheet, etc.)" />
@@ -10178,7 +10351,7 @@ function ProductionWorkflowTab({ orders, setOrders, employees, workflow, setWork
                   {st.pmApproved ? (
                     <div className="flex items-center justify-between bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
                       <div className="text-xs text-emerald-700">
-                        âœ“ Approved by <strong>{empName(st.pmApprovedBy) || "â€”"}</strong> on {st.pmApprovalDate}
+                        &#x2713; Approved by <strong>{empName(st.pmApprovedBy) || "\u2014"}</strong> on {st.pmApprovalDate}
                       </div>
                       <button
                         onClick={() => revokeApproval(detailOrder.id, stage.key)}
@@ -10194,7 +10367,7 @@ function ProductionWorkflowTab({ orders, setOrders, employees, workflow, setWork
                       </p>
                       <div className="flex gap-2">
                         <select id={`pm-select-${detailOrder.id}`} key={stage.key} className={`${inputCls} flex-1`} defaultValue="">
-                          <option value="">â€” select Program Manager â€”</option>
+                          <option value="">&#x2014; select Program Manager &#x2014;</option>
                           {employees.map((e) => (
                             <option key={e.id} value={e.id}>{e.name}</option>
                           ))}
@@ -10228,7 +10401,7 @@ function ProductionWorkflowTab({ orders, setOrders, employees, workflow, setWork
                       title={!st.pmApproved ? "Needs Program Manager approval first" : ""}
                       className="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold px-4 py-2 rounded-lg transition disabled:opacity-40 disabled:cursor-not-allowed"
                     >
-                      âœ“ {st.status === "Done" ? "Completed" : "Mark completed & dispatch"}
+                      &#x2713; {st.status === "Done" ? "Completed" : "Mark completed & dispatch"}
                     </button>
                   ) : (
                     <button
@@ -10254,7 +10427,7 @@ function ProductionWorkflowTab({ orders, setOrders, employees, workflow, setWork
                 if (st.status !== "Done") return null;
                 return (
                   <div key={s.key} className="text-xs bg-neutral-50 border border-neutral-200 rounded-lg px-3 py-2">
-                    <div className="font-semibold text-neutral-700">{s.label} <span className="text-neutral-400 font-normal">Â· {st.date}</span></div>
+                    <div className="font-semibold text-neutral-700">{s.label} <span className="text-neutral-400 font-normal">&#xB7; {st.date}</span></div>
                     {st.responsibleId && <div className="text-neutral-500">Responsible: {empName(st.responsibleId)}</div>}
                     {st.pmApprovedBy && <div className="text-neutral-500">Approved by: {empName(st.pmApprovedBy)} (PM) on {st.pmApprovalDate}</div>}
                     {st.remarks && <div className="text-neutral-500">"{st.remarks}"</div>}
@@ -10264,11 +10437,11 @@ function ProductionWorkflowTab({ orders, setOrders, employees, workflow, setWork
             </div>
           </div>
 
-          {/* Material requests â€” notifies the Purchase Manager via Inventory */}
+          {/* Material requests - notifies the Purchase Manager via Inventory */}
           <div className="mt-4">
             <div className="text-xs font-semibold text-neutral-500 uppercase tracking-wide mb-2">Material requests (notifies the Purchase Manager)</div>
             <p className="text-xs text-neutral-400 mb-2">
-              Flag anything this project still needs â€” thinner, resin, clear coat, whatever's short â€” even if it isn't in Inventory yet. It shows up as a pending request on the Inventory tab for the Purchase Manager to buy and add in.
+              Flag anything this project still needs &#x2014; thinner, resin, clear coat, whatever's short &#x2014; even if it isn't in Inventory yet. It shows up as a pending request on the Inventory tab for the Purchase Manager to buy and add in.
             </p>
             {projectRequests.length > 0 && (
               <div className="border border-neutral-200 rounded-lg overflow-hidden mb-3">
@@ -10289,8 +10462,8 @@ function ProductionWorkflowTab({ orders, setOrders, employees, workflow, setWork
                       <tr key={r.id} className="border-t border-neutral-100">
                         <td className="px-3 py-1.5 font-medium text-neutral-800">{r.itemName}</td>
                         <td className="px-3 py-1.5 text-right">{r.qty}</td>
-                        <td className="px-3 py-1.5 text-neutral-500">{r.unit || "â€”"}</td>
-                        <td className="px-3 py-1.5 text-neutral-500">{r.note || "â€”"}</td>
+                        <td className="px-3 py-1.5 text-neutral-500">{r.unit || "\u2014"}</td>
+                        <td className="px-3 py-1.5 text-neutral-500">{r.note || "\u2014"}</td>
                         <td className="px-3 py-1.5">{r.requestedDate}</td>
                         <td className="px-3 py-1.5">
                           <Pill tone={r.status === "Purchased" ? "green" : r.status === "Pending" ? "amber" : "gray"}>{r.status}</Pill>
