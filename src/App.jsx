@@ -7846,7 +7846,35 @@ const blankChallan = () => ({
 const DEFAULT_DESK_CATEGORIES = ["Meetings", "Finance", "Compliance", "Clients", "Team", "Personal", "Other"];
 const DESK_PRIORITIES = ["High", "Medium", "Low"];
 const DESK_STATUSES = ["Pending", "In Progress", "Completed"];
-const DESK_REPEATS = ["One-time", "Daily", "Monthly"];
+
+// Time is stored as 24h "HH:MM" (sortable) and shown / entered as HH:MM AM/PM.
+const formatTime12 = (t) => {
+  if (!t || !/^\d{1,2}:\d{2}$/.test(t)) return "";
+  const [h, m] = t.split(":").map(Number);
+  return `${String(h % 12 || 12).padStart(2, "0")}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+};
+function DeskTimeInput({ value, onChange }) {
+  const [h24, mm] = (value && /^\d{1,2}:\d{2}$/.test(value) ? value : "09:00").split(":").map(Number);
+  const ap = h24 < 12 ? "AM" : "PM";
+  const h12 = h24 % 12 || 12;
+  const emit = (h, m, a) => onChange(`${String((h % 12) + (a === "PM" ? 12 : 0)).padStart(2, "0")}:${String(m).padStart(2, "0")}`);
+  const sel = "bg-transparent outline-none cursor-pointer py-2 text-sm";
+  return (
+    <div className={`${inputCls} flex items-center gap-2 !py-0`}>
+      <Clock size={16} className="text-neutral-400 shrink-0" />
+      <select aria-label="Hour" className={sel} value={h12} onChange={(e) => emit(Number(e.target.value), mm, ap)}>
+        {Array.from({ length: 12 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{String(n).padStart(2, "0")}</option>)}
+      </select>
+      <span className="text-neutral-400 -mx-1">:</span>
+      <select aria-label="Minute" className={sel} value={mm} onChange={(e) => emit(h12, Number(e.target.value), ap)}>
+        {Array.from({ length: 60 }, (_, i) => i).map((n) => <option key={n} value={n}>{String(n).padStart(2, "0")}</option>)}
+      </select>
+      <select aria-label="AM or PM" className={sel} value={ap} onChange={(e) => emit(h12, mm, e.target.value)}>
+        <option>AM</option><option>PM</option>
+      </select>
+    </div>
+  );
+}
 
 const addDaysISO = (iso, n) => {
   const d = new Date(`${iso}T00:00:00Z`);
@@ -7866,7 +7894,7 @@ const deskStatus = (r) => (r.status === "Completed" ? "Completed" : r.dueDate &&
 const deskStatusTone = { Completed: "green", Overdue: "red", Pending: "amber", "In Progress": "blue" };
 const deskPriorityTone = { High: "red", Medium: "amber", Low: "gray" };
 
-const blankReminder = () => ({ title: "", category: "", priority: "Medium", assignedDate: todayISO(), dueDate: todayISO(), repeat: "One-time", status: "Pending", notes: "" });
+const blankReminder = () => ({ title: "", category: "", priority: "Medium", assignedDate: todayISO(), dueDate: todayISO(), time: "09:00", status: "Pending", notes: "" });
 
 function DirectorsDeskTab({ desk, setDesk }) {
   const reminders = desk.reminders || [];
@@ -7893,18 +7921,9 @@ function DirectorsDeskTab({ desk, setDesk }) {
     .filter((r) => statusFilter === "all" || deskStatus(r) === statusFilter)
     .filter((r) => categoryFilter === "all" || r.category === categoryFilter)
     .filter((r) => !month || monthOf(r) === month)
-    .sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)) || DESK_PRIORITIES.indexOf(a.priority) - DESK_PRIORITIES.indexOf(b.priority));
+    .sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)) || String(a.time || "").localeCompare(String(b.time || "")) || DESK_PRIORITIES.indexOf(a.priority) - DESK_PRIORITIES.indexOf(b.priority));
 
-  // Marking a Daily / Monthly reminder as Completed schedules the next one automatically.
-  const changeStatus = (r, status) => {
-    let list = reminders.map((x) => (x.id === r.id ? { ...x, status } : x));
-    if (status === "Completed" && r.status !== "Completed" && (r.repeat === "Daily" || r.repeat === "Monthly")) {
-      const step = (iso) => (r.repeat === "Daily" ? addDaysISO(iso, 1) : addMonthsISO(iso, 1));
-      const base = r.dueDate || r.assignedDate || todayISO();
-      list = [...list, { ...r, id: uid(), status: "Pending", assignedDate: step(r.assignedDate || base), dueDate: step(base) }];
-    }
-    setReminders(list);
-  };
+  const changeStatus = (r, status) => setReminders(reminders.map((x) => (x.id === r.id ? { ...x, status } : x)));
 
   const save = () => {
     if (!form.title.trim()) return;
@@ -7985,7 +8004,7 @@ function DirectorsDeskTab({ desk, setDesk }) {
                     <th className="px-3 py-2.5 text-left">Priority</th>
                     <th className="px-3 py-2.5 text-left">Assigned Date</th>
                     <th className="px-3 py-2.5 text-left">Due Date</th>
-                    <th className="px-3 py-2.5 text-left">Repeat</th>
+                    <th className="px-3 py-2.5 text-left">Time</th>
                     <th className="px-3 py-2.5 text-left">Status</th>
                     <th className="px-3 py-2.5 text-right">Actions</th>
                   </tr>
@@ -8006,7 +8025,7 @@ function DirectorsDeskTab({ desk, setDesk }) {
                         <td className="px-3 py-3"><Pill tone={deskPriorityTone[r.priority]}>{r.priority}</Pill></td>
                         <td className="px-3 py-3 whitespace-nowrap text-neutral-600">{formatDateDMY(r.assignedDate)}</td>
                         <td className={`px-3 py-3 whitespace-nowrap ${st === "Overdue" ? "text-red-600 font-semibold" : "text-neutral-600"}`}>{formatDateDMY(r.dueDate)}</td>
-                        <td className="px-3 py-3 text-neutral-500">{r.repeat}</td>
+                        <td className="px-3 py-3 whitespace-nowrap text-neutral-600">{formatTime12(r.time) || "\u2014"}</td>
                         <td className="px-3 py-3">
                           <select
                             value={r.status}
@@ -8047,9 +8066,9 @@ function DirectorsDeskTab({ desk, setDesk }) {
                   <div key={i} className={`min-h-[84px] rounded-lg border p-1 ${day ? (iso === todayISO() ? "border-red-400 bg-red-50/40" : "border-neutral-200 bg-white") : "border-transparent"}`}>
                     {day && <div className="text-[11px] text-neutral-400 mb-0.5">{day}</div>}
                     {items.map((r) => (
-                      <button key={r.id} onClick={() => setForm({ ...r })} title={r.title}
+                      <button key={r.id} onClick={() => setForm({ ...r })} title={`${formatTime12(r.time) ? formatTime12(r.time) + " - " : ""}${r.title}`}
                         className={`block w-full text-left truncate text-[11px] font-semibold rounded px-1 py-0.5 mb-0.5 ${deskStatus(r) === "Completed" ? "bg-emerald-100 text-emerald-700 line-through" : deskStatus(r) === "Overdue" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-700"}`}>
-                        {r.title}
+                        {r.time ? `${formatTime12(r.time)} \u00B7 ` : ""}{r.title}
                       </button>
                     ))}
                   </div>
@@ -8088,11 +8107,8 @@ function DirectorsDeskTab({ desk, setDesk }) {
             <Field label="Due Date">
               <DateInput className={inputCls} value={form.dueDate} onChange={(e) => setForm({ ...form, dueDate: e.target.value })} />
             </Field>
-            <Field label="Repeat">
-              <select className={inputCls} value={form.repeat} onChange={(e) => setForm({ ...form, repeat: e.target.value })}>
-                {DESK_REPEATS.map((p) => <option key={p}>{p}</option>)}
-              </select>
-              {form.repeat !== "One-time" && <span className="text-[11px] text-neutral-400">When marked Completed, the next {form.repeat === "Daily" ? "day's" : "month's"} reminder is created automatically.</span>}
+            <Field label="Time">
+              <DeskTimeInput value={form.time} onChange={(v) => setForm({ ...form, time: v })} />
             </Field>
             <Field label="Status">
               <select className={inputCls} value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
