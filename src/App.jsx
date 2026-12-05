@@ -217,7 +217,7 @@ const inputCls =
 // receives the full matched registration record so callers can auto-fill other fields
 // (e.g. GSTIN, address). Give it a `key` that changes whenever the surrounding modal
 // opens for a new/different row, so its "custom text" state resets correctly.
-function PartyPicker({ label, value, onChange, records, onPick, placeholder, registry = "Client Registration" }) {
+function PartyPicker({ label, value, onChange, records, onPick, placeholder }) {
   const names = records.map((r) => r.name);
   const [custom, setCustom] = useState(!!value && !names.includes(value));
   return (
@@ -242,7 +242,7 @@ function PartyPicker({ label, value, onChange, records, onPick, placeholder, reg
           }
         }}
       >
-        <option value="">â€” select from {registry} â€”</option>
+        <option value="">â€” select from Client Registration â€”</option>
         {records.map((r) => (
           <option key={r.id} value={r.name}>{r.name}</option>
         ))}
@@ -2196,38 +2196,6 @@ export default function NovaOps() {
   useEffect(() => {
     if (!loading) saveList(KEYS.purchaseOrders, purchaseOrders);
   }, [purchaseOrders, loading]);
-  // Every Purchase Order gets a linked Vendor Payments record (payable). PO-owned fields
-  // (vendor, amount, date, PO no., items) always follow the PO; status, due date, project
-  // and installments stay under Vendor Payments' control. Deleting a PO removes its record
-  // (done in the Purchase Orders tab).
-  useEffect(() => {
-    if (loading) return;
-    setPayments((prev) => {
-      let changed = false;
-      const next = [...prev];
-      purchaseOrders.forEach((po) => {
-        if (!po.vendorName) return;
-        const synced = {
-          party: po.vendorName,
-          partyType: "Vendor",
-          type: "Payable",
-          amount: poGrandTotal(po),
-          date: po.date,
-          reference: po.poNumber,
-          poDetails: (po.items || []).filter((i) => i.description).map((i) => `${i.description} Ã— ${i.qty || 0} ${i.unit || ""}`.trim()).join("; "),
-        };
-        const idx = next.findIndex((p) => p.poId === po.id);
-        if (idx < 0) {
-          next.push({ id: uid(), ...synced, status: "Pending", orderRef: "", dueDate: "", installments: [], poId: po.id });
-          changed = true;
-        } else if (Object.keys(synced).some((k) => String(next[idx][k] ?? "") !== String(synced[k] ?? ""))) {
-          next[idx] = { ...next[idx], ...synced };
-          changed = true;
-        }
-      });
-      return changed ? next : prev;
-    });
-  }, [purchaseOrders, loading]);
   useEffect(() => {
     if (!loading) saveList(KEYS.whatsappRecipients, whatsappRecipients);
   }, [whatsappRecipients, loading]);
@@ -2495,8 +2463,6 @@ export default function NovaOps() {
           <PurchaseOrderTab
             purchaseOrders={purchaseOrders}
             setPurchaseOrders={setPurchaseOrders}
-            payments={payments}
-            setPayments={setPayments}
             company={company}
             partyRegistrations={partyRegistrations}
             setPrintContent={setPrintContent}
@@ -2520,9 +2486,6 @@ export default function NovaOps() {
             payments={payments}
             setPayments={setPayments}
             partyType="Vendor"
-            purchaseOrders={purchaseOrders}
-            masters={inventoryMasters}
-            setMasters={setInventoryMasters}
             partyRegistrations={partyRegistrations}
             orders={orders}
             company={company}
@@ -2581,31 +2544,6 @@ export default function NovaOps() {
 }
 
 // ---------- OVERVIEW ----------
-function VendorDueAlertInline({ payments }) {
-  const rows = vendorDueSoon(payments, 5);
-  return rows.length ? <VendorDueAlert rows={rows} /> : null;
-}
-
-function VendorDueAlert({ rows }) {
-  return (
-    <div className="bg-white border border-amber-200 rounded-xl p-4">
-      <div className="flex items-center gap-2 text-amber-600 font-semibold text-sm mb-2">
-        <AlertTriangle size={16} /> Vendor bills due within 5 days
-      </div>
-      <ul className="text-sm text-neutral-700 space-y-1">
-        {rows.slice(0, 8).map((p) => (
-          <li key={p.id} className="flex justify-between gap-3">
-            <span>{p.party}{p.poId ? ` â€” ${p.reference}` : p.reference ? ` â€” ${p.reference}` : ""}</span>
-            <span className={p.daysLeft < 0 ? "text-red-600 font-semibold" : "text-neutral-500"}>
-              {p.daysLeft < 0 ? `Overdue by ${Math.abs(p.daysLeft)}d` : p.daysLeft === 0 ? "Due today" : `Due in ${p.daysLeft}d`} Â· {fmt(p.amount)}
-            </span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
 function Overview({ inventory, attendance, employees, finance, orders, payments }) {
   const stockValue = inventory.reduce(
     (s, i) => s + Number(i.quantity) * Number(i.unitCost || 0),
@@ -2629,9 +2567,6 @@ function Overview({ inventory, attendance, employees, finance, orders, payments 
     (o) => o.status !== "Delivered" && o.status !== "Cancelled"
   ).length;
   const pendingPayable = payments
-    .filter((p) => p.type === "Payable" && p.status !== "Paid")
-    .reduce((s, p) => s + Number(p.amount || 0), 0);
-  const vendorDue = vendorDueSoon(payments, 5);
   const pendingReceivable = payments
     .filter((p) => p.type === "Receivable" && clientPaymentStatus(p) !== "Paid")
     .reduce((s, p) => s + (Number(p.amount || 0) - paymentReceived(p)), 0);
@@ -2666,12 +2601,6 @@ function Overview({ inventory, attendance, employees, finance, orders, payments 
         <Card label="Payable pending" value={fmt(pendingPayable)} tone={pendingPayable ? "danger" : "good"} />
         <Card label="Receivable pending" value={fmt(pendingReceivable)} tone="good" sub="Balance outstanding" />
         <Card
-          label="Vendor bills due soon"
-          value={vendorDue.length}
-          tone={vendorDue.length ? "danger" : "good"}
-          sub={vendorDue.length ? "Within 5 days or overdue" : "None due soon"}
-        />
-        <Card
           label="Invoices due soon"
           value={dueSoonInvoices.length}
           tone={dueSoonInvoices.length ? "danger" : "good"}
@@ -2696,8 +2625,6 @@ function Overview({ inventory, attendance, employees, finance, orders, payments 
           </ul>
         </div>
       )}
-
-      {vendorDue.length > 0 && <VendorDueAlert rows={vendorDue} />}
 
       {lowStock.length > 0 && (
         <div className="bg-white border border-red-200 rounded-xl p-4">
@@ -2731,8 +2658,6 @@ function Overview({ inventory, attendance, employees, finance, orders, payments 
 const DEFAULT_INVENTORY_MASTERS = {
   categories: [],
   units: ["pcs", "Kgs", "Litres", "Meters", "Box", "Set"],
-  // Vendor Payments: purposes for purchases that aren't tied to a project (consumables, office itemsâ€¦)
-  purposes: ["Consumables", "Office Supplies", "Maintenance & Repairs", "Housekeeping", "Utilities", "Other"],
 };
 
 const BLANK_ITEM = {
@@ -7137,16 +7062,6 @@ function paymentReceived(p) {
 // Live status for a client invoice, derived from its installments + closing date â€”
 // computed on every render (not stored) so it never goes stale, e.g. it flips to
 // "Overdue" automatically once the closing date passes, even with no edits.
-// Vendor bills (payables) that are unpaid and due within `days` days, or already past due.
-function vendorDueSoon(payments, days = 5) {
-  const today = todayISO();
-  return (payments || [])
-    .filter((p) => p.partyType === "Vendor" && p.type !== "Receivable" && p.dueDate && p.status !== "Paid")
-    .map((p) => ({ ...p, daysLeft: Math.ceil((new Date(p.dueDate) - new Date(today)) / 86400000) }))
-    .filter((p) => p.daysLeft <= days)
-    .sort((a, b) => a.daysLeft - b.daysLeft);
-}
-
 function clientPaymentStatus(p) {
   const total = Number(p.amount || 0);
   const received = paymentReceived(p);
@@ -7156,9 +7071,9 @@ function clientPaymentStatus(p) {
   return isPastDue ? "Overdue" : "Pending";
 }
 
-function PaymentsTab({ payments, setPayments, partyType, partyRegistrations, orders, company, setPrintContent, setPrintTitle, purchaseOrders = [], masters, setMasters = () => {} }) {
+function PaymentsTab({ payments, setPayments, partyType, partyRegistrations, orders, company, setPrintContent, setPrintTitle }) {
   const defaultType = partyType === "Vendor" ? "Payable" : "Receivable";
-  const blank = { party: "", partyType, type: defaultType, poId: "", nonProject: false, purpose: "", amount: "", date: todayISO(), status: "Pending", reference: "", orderRef: "", dueDate: "", installments: [] };
+  const blank = { party: "", partyType, type: defaultType, amount: "", date: todayISO(), status: "Pending", reference: "", orderRef: "", dueDate: "", installments: [] };
   const partyRecords = partyRegistrations.filter((r) => r.partyType === partyType);
   const isClient = partyType === "Client";
   const [open, setOpen] = useState(false);
@@ -7166,23 +7081,6 @@ function PaymentsTab({ payments, setPayments, partyType, partyRegistrations, ord
   const [activeId, setActiveId] = useState(null);
   const [form, setForm] = useState(blank);
   const [query, setQuery] = useState("");
-  const [managePurposes, setManagePurposes] = useState(false);
-  const purposeList = (masters && masters.purposes) || DEFAULT_INVENTORY_MASTERS.purposes;
-  // Purchase orders that don't have a payment record yet (or belong to the record being edited).
-  const poChoices = purchaseOrders.filter((po) => !payments.some((p) => p.poId === po.id && p.id !== editingId));
-  const pickPO = (poId) => {
-    const po = purchaseOrders.find((x) => x.id === poId);
-    if (!po) { setForm((f) => ({ ...f, poId: "" })); return; }
-    setForm((f) => ({
-      ...f,
-      poId: po.id,
-      party: po.vendorName || f.party,
-      amount: poGrandTotal(po),
-      date: po.date || f.date,
-      reference: po.poNumber,
-      poDetails: (po.items || []).filter((i) => i.description).map((i) => `${i.description} Ã— ${i.qty || 0} ${i.unit || ""}`.trim()).join("; "),
-    }));
-  };
 
   // Status shown/aggregated for a row: live-computed from installments for Client
   // Payments, or the plain manual field for Vendor Payments (unchanged behaviour).
@@ -7240,13 +7138,7 @@ function PaymentsTab({ payments, setPayments, partyType, partyRegistrations, ord
   const save = () => {
     if (!form.party || !form.amount) return;
     if (editingId) {
-      setPayments(payments.map((p) => {
-        if (p.id !== editingId) return p;
-        const merged = { ...p, ...form, partyType, id: editingId };
-        // Purchase-Order-owned fields can't be changed from here.
-        if (p.poId && p.poId === form.poId) { merged.party = p.party; merged.amount = p.amount; merged.date = p.date; merged.reference = p.reference; }
-        return merged;
-      }));
+      setPayments(payments.map((p) => (p.id === editingId ? { ...p, ...form, partyType, id: editingId } : p)));
     } else {
       setPayments([...payments, { id: activeId, ...form, partyType }]);
     }
@@ -7315,7 +7207,6 @@ function PaymentsTab({ payments, setPayments, partyType, partyRegistrations, ord
           <AddButton onClick={openAdd} text="Add payment" />
         </div>
       </div>
-      {!isClient && <VendorDueAlertInline payments={payments} />}
       <div className={`grid grid-cols-2 gap-4 ${isClient ? "md:grid-cols-5" : "md:grid-cols-4"}`}>
         <Card label={fy.label} value={fmt(fyTotal)} sub={`Total ${partyType.toLowerCase()} this FY`} />
         <Card label="Overdue" value={fmt(fyOverdue)} tone={fyOverdue ? "danger" : "good"} sub={`${fyPayments.filter((p) => displayStatus(p) === "Overdue").length} record(s)`} />
@@ -7329,8 +7220,7 @@ function PaymentsTab({ payments, setPayments, partyType, partyRegistrations, ord
         emptyMsg={q ? `No ${partyType.toLowerCase()} records match "${query}".` : `No ${partyType.toLowerCase()} payment records yet.`}
         columns={[
           { key: "party", label: "Party" },
-          ...(!isClient ? [{ key: "poNo", label: "PO No.", render: (r) => (r.poId ? <span className="font-semibold text-neutral-800">{r.reference}</span> : "â€”") }] : []),
-          { key: "orderRef", label: "Project", render: (r) => r.orderRef || (r.purpose ? <span className="text-neutral-500">{r.purpose} <span className="text-[10px]">(non-project)</span></span> : "â€”") },
+          { key: "orderRef", label: "Project", render: (r) => r.orderRef || "â€”" },
           { key: "type", label: "Payable / Receivable" },
           { key: "amount", label: "Invoice Amount", render: (r) => fmt(r.amount) },
           ...(isClient
@@ -7343,77 +7233,36 @@ function PaymentsTab({ payments, setPayments, partyType, partyRegistrations, ord
           { key: "dueDate", label: "Invoice due", render: (r) => r.dueDate || "â€”" },
           { key: "status", label: "Status", render: (r) => <Pill tone={statusTone[displayStatus(r)]}>{displayStatus(r)}</Pill> },
           { key: "reference", label: "Reference" },
-          ...(!isClient ? [{ key: "poDetails", label: "PO details", render: (r) => (r.poDetails ? <span className="text-xs text-neutral-500 line-clamp-2" title={r.poDetails}>{r.poDetails}</span> : "â€”") }] : []),
         ]}
         rows={sortedPayments}
-        onDelete={(id) => {
-          const row = payments.find((p) => p.id === id);
-          if (row?.poId) { window.alert("This record comes from a Purchase Order. Delete the Purchase Order to remove it."); return; }
-          setPayments(payments.filter((p) => p.id !== id));
-        }}
+        onDelete={(id) => setPayments(payments.filter((p) => p.id !== id))}
         onEdit={openEdit}
       />
-      {managePurposes && (
-        <ManageListModal
-          title="Manage purchase purposes"
-          items={purposeList}
-          onChange={(list, close) => { if (close) setManagePurposes(false); else setMasters({ ...(masters || DEFAULT_INVENTORY_MASTERS), purposes: list }); }}
-        />
-      )}
       {open && (
         <Modal title={editingId ? "Edit payment record" : "Add payment record"} onClose={() => setOpen(false)}>
           <div className="grid grid-cols-2 gap-3">
-            {!isClient && (
-              <div className="col-span-2">
-                <Field label="PO No.">
-                  <select className={inputCls} value={form.poId || ""} onChange={(e) => pickPO(e.target.value)}>
-                    <option value="">â€” Not linked to a Purchase Order (enter manually) â€”</option>
-                    {poChoices.map((po) => (
-                      <option key={po.id} value={po.id}>PO No: {po.poNumber} Â· {po.vendorName || "no vendor"} Â· {fmt(poGrandTotal(po))}</option>
-                    ))}
-                  </select>
-                  {form.poId ? (
-                    <span className="text-[11px] text-neutral-400">Vendor, amount, date and reference follow the Purchase Order â€” edit them in Purchase Orders.</span>
-                  ) : poChoices.length === 0 ? (
-                    <span className="text-[11px] text-neutral-400">Every Purchase Order is already listed in Vendor Payments automatically. Use manual entry for anything else.</span>
-                  ) : null}
-                </Field>
-              </div>
-            )}
-            {!isClient && form.poId ? (
-              <Field label="Vendor name">
-                <div className={`${inputCls} bg-neutral-50 text-neutral-800`}>{form.party || "â€”"}</div>
-              </Field>
-            ) : (
-              <PartyPicker
-                key={(editingId || activeId) + String(!!form.poId)}
-                label={`${partyType} name`}
-                value={form.party}
-                onChange={(v) => setForm({ ...form, party: v })}
-                records={partyRecords}
-                registry={isClient ? "Client Registration" : "Vendor Registration"}
-              />
-            )}
-            {isClient && (
-              <Field label="Payable / Receivable">
-                <select className={inputCls} value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
-                  <option>Payable</option>
-                  <option>Receivable</option>
-                </select>
-              </Field>
-            )}
+            <PartyPicker
+              key={editingId || activeId}
+              label={`${partyType} name`}
+              value={form.party}
+              onChange={(v) => setForm({ ...form, party: v })}
+              records={partyRecords}
+            />
+            <Field label="Payable / Receivable">
+              <select className={inputCls} value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
+                <option>Payable</option>
+                <option>Receivable</option>
+              </select>
+            </Field>
             <Field label="Project / Order">
               <select
                 className={inputCls}
-                value={form.nonProject ? "__np__" : form.orderRef}
+                value={form.orderRef}
                 onChange={(e) => {
                   const val = e.target.value;
-                  if (val === "__np__") { setForm((f) => ({ ...f, nonProject: true, orderRef: "" })); return; }
                   const matched = orders.find((o) => o.name === val);
                   setForm((f) => ({
                     ...f,
-                    nonProject: false,
-                    purpose: "",
                     orderRef: val,
                     // Only auto-fill the amount for Client Payments â€” a project's
                     // order value is what the client owes you, which has no
@@ -7423,7 +7272,6 @@ function PaymentsTab({ payments, setPayments, partyType, partyRegistrations, ord
                 }}
               >
                 <option value="">â€” none / manual amount â€”</option>
-                {!isClient && <option value="__np__">Not linked to a project (consumables, officeâ€¦)</option>}
                 {relevantOrders.map((o) => (
                   <option key={o.id} value={o.name}>{o.name} Â· {fmt(o.value)}</option>
                 ))}
@@ -7434,25 +7282,16 @@ function PaymentsTab({ payments, setPayments, partyType, partyRegistrations, ord
                 </span>
               )}
             </Field>
-            {!isClient && form.nonProject && (
-              <MasterSelect
-                label="Purchase purpose (non-project)"
-                value={form.purpose || ""}
-                onChange={(v) => setForm({ ...form, purpose: v })}
-                options={purposeList}
-                onManage={() => setManagePurposes(true)}
-              />
-            )}
             <Field label="Invoice Amount (â‚¹)">
-              <input type="number" className={inputCls} value={form.amount} disabled={!!form.poId} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
+              <input type="number" className={inputCls} value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
               {isClient && form.orderRef && (
                 <span className="text-[11px] text-neutral-400">Auto-filled from {form.orderRef} â€” edit if the actual invoice differs.</span>
               )}
             </Field>
             <Field label="Date">
-              <input type="date" className={inputCls} value={form.date} disabled={!!form.poId} onChange={(e) => setForm({ ...form, date: e.target.value })} />
+              <input type="date" className={inputCls} value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
             </Field>
-            <Field label="Invoice closing date (due)">
+            <Field label="Invoice closing date">
               <input
                 type="date"
                 className={inputCls}
@@ -7471,7 +7310,7 @@ function PaymentsTab({ payments, setPayments, partyType, partyRegistrations, ord
             )}
             <div className="col-span-2">
               <Field label="Reference / invoice no.">
-                <input className={inputCls} value={form.reference} disabled={!!form.poId} onChange={(e) => setForm({ ...form, reference: e.target.value })} />
+                <input className={inputCls} value={form.reference} onChange={(e) => setForm({ ...form, reference: e.target.value })} />
               </Field>
             </div>
           </div>
@@ -8163,7 +8002,7 @@ function poGrandTotal(po) {
   return subtotal + Math.round(subtotal * rate);
 }
 
-function PurchaseOrderTab({ purchaseOrders, setPurchaseOrders, payments = [], setPayments = () => {}, company, partyRegistrations, setPrintContent, setPrintTitle }) {
+function PurchaseOrderTab({ purchaseOrders, setPurchaseOrders, company, partyRegistrations, setPrintContent, setPrintTitle }) {
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [activeId, setActiveId] = useState(null);
@@ -8250,15 +8089,6 @@ function PurchaseOrderTab({ purchaseOrders, setPurchaseOrders, payments = [], se
           },
           { key: "total", label: "Total", render: (r) => fmt(poGrandTotal(r)) },
           {
-            key: "payStatus",
-            label: "Payment",
-            render: (r) => {
-              const pay = payments.find((p) => p.poId === r.id);
-              if (!pay) return <span className="text-neutral-400">â€”</span>;
-              return <Pill tone={{ Paid: "green", Pending: "amber", Overdue: "red" }[pay.status] || "gray"}>{pay.status}</Pill>;
-            },
-          },
-          {
             key: "download",
             label: "",
             render: (r) => (
@@ -8275,10 +8105,7 @@ function PurchaseOrderTab({ purchaseOrders, setPurchaseOrders, payments = [], se
           },
         ]}
         rows={[...purchaseOrders].sort((a, b) => (a.poNumber < b.poNumber ? 1 : -1))}
-        onDelete={(id) => {
-          setPurchaseOrders(purchaseOrders.filter((p) => p.id !== id));
-          setPayments((prev) => prev.filter((p) => p.poId !== id)); // remove its Vendor Payments record too
-        }}
+        onDelete={(id) => setPurchaseOrders(purchaseOrders.filter((p) => p.id !== id))}
         onEdit={openEdit}
       />
 
