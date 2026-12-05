@@ -2,7 +2,7 @@ import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from "re
 import * as XLSX from "xlsx";
 import {
   LayoutDashboard, Package, Users, CalendarCheck, Wallet, Briefcase,
-  CreditCard, Plus, Trash2, AlertTriangle, X, Loader2, Pencil, Truck, Printer, Receipt, ShieldCheck, Boxes, Search, Building2, Workflow, ArrowRight, ArrowLeft, FileSpreadsheet, ArrowUpDown, Lock, LogOut, ClipboardList, FileText, Upload, CheckCircle2, Download, MessageCircle, CalendarDays, Mail, Send, Clock, XCircle, Info, Trophy
+  CreditCard, Plus, Trash2, AlertTriangle, X, Loader2, Pencil, Truck, Printer, Receipt, ShieldCheck, Boxes, Search, Building2, Workflow, ArrowRight, ArrowLeft, FileSpreadsheet, ArrowUpDown, Lock, LogOut, ClipboardList, FileText, Upload, CheckCircle2, Download, MessageCircle, CalendarDays, Mail, Send, Clock, XCircle, Info, Trophy, Layers, Settings, Coins
 } from "lucide-react";
 import { supabase } from "./supabaseClient.js";
 import { useAuth } from "./auth/AuthContext.jsx";
@@ -191,12 +191,37 @@ const BLINK_CSS = `@keyframes novaBlinkRed{0%,100%{background-color:#fff;border-
 .nova-blink-red{animation:novaBlinkRed 1.2s ease-in-out infinite}
 @media (prefers-reduced-motion:reduce){.nova-blink-red{animation:none;background-color:#fee2e2;border-color:#dc2626}}`;
 
-function Card({ label, value, sub, tone = "default", blink = false }) {
+const CARD_ACCENTS = {
+  purple: "bg-violet-100 text-violet-600",
+  red: "bg-red-100 text-red-600",
+  amber: "bg-amber-100 text-amber-600",
+  blue: "bg-blue-100 text-blue-600",
+  green: "bg-emerald-100 text-emerald-600",
+};
+
+// With an `icon` the card uses the dashboard style (tinted icon tile on the left); without one it keeps the
+// compact style used on the other tabs.
+function Card({ label, value, sub, tone = "default", blink = false, icon: Icon, accent = "purple" }) {
   const toneMap = {
     default: "text-neutral-900",
     danger: "text-red-600",
     good: "text-emerald-600",
   };
+  if (Icon) {
+    return (
+      <div className={`border rounded-2xl p-4 shadow-sm flex items-center gap-4 min-w-0 ${blink ? "nova-blink-red border-red-200 bg-red-50/60" : "bg-white border-neutral-200"}`}>
+        {blink && <style>{BLINK_CSS}</style>}
+        <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 ${CARD_ACCENTS[accent] || CARD_ACCENTS.purple}`}>
+          <Icon size={26} strokeWidth={2} />
+        </div>
+        <div className="min-w-0">
+          <div className="text-xs font-bold uppercase tracking-wide text-neutral-600 truncate">{label}</div>
+          <div className={`text-3xl font-extrabold leading-tight mt-0.5 ${toneMap[tone]}`}>{value}</div>
+          {sub && <div className="text-sm text-neutral-500 truncate" title={typeof sub === "string" ? sub : undefined}>{sub}</div>}
+        </div>
+      </div>
+    );
+  }
   return (
     <div className={`bg-white border border-neutral-200 rounded-xl p-4 shadow-sm ${blink ? "nova-blink-red" : ""}`}>
       {blink && <style>{BLINK_CSS}</style>}
@@ -2762,21 +2787,25 @@ function Overview({ inventory, attendance, employees, finance, orders, payments 
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <Card label="Stock value" value={fmt(stockValue)} sub={`${inventory.length} SKUs`} />
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <Card icon={Layers} accent="purple" label="Stock value" value={fmt(stockValue)} sub={`${inventory.length} SKUs`} />
         <Card
+          icon={AlertTriangle}
+          accent="red"
           label="Low stock alerts"
           value={lowStock.length}
           tone={lowStock.length ? "danger" : "good"}
           sub={lowStock.length ? "Needs reorder" : "All healthy"}
         />
-        <Card label="Employees" value={employees.length} sub={`${presentToday} present today`} />
-        <Card label="Active orders" value={activeOrders} sub={`${orders.length} total`} />
-        <Card label="Total CapEx" value={fmt(capexTotal)} sub="Machinery, equipment, land etc." />
-        <Card label="OpEx this month" value={fmt(opexMonth)} />
-        <Card label="Payable pending" value={fmt(pendingPayable)} tone={pendingPayable ? "danger" : "good"} />
-        <Card label="Receivable pending" value={fmt(pendingReceivable)} tone="good" sub="Balance outstanding" />
+        <Card icon={Users} accent="amber" label="Employees" value={employees.length} sub={`${presentToday} present today`} />
+        <Card icon={Boxes} accent="blue" label="Active orders" value={activeOrders} sub={`${orders.length} total`} />
+        <Card icon={Settings} accent="blue" label="Total CapEx" value={fmt(capexTotal)} sub="Machinery, equipment, land etc." />
+        <Card icon={Coins} accent="purple" label="OpEx this month" value={fmt(opexMonth)} />
+        <Card icon={Wallet} accent="red" label="Payable pending" value={fmt(pendingPayable)} tone={pendingPayable ? "danger" : "good"} />
+        <Card icon={CreditCard} accent="green" label="Receivable pending" value={fmt(pendingReceivable)} tone="good" sub="Balance outstanding" />
         <Card
+          icon={CalendarDays}
+          accent="red"
           label="Vendor bills due soon"
           value={vendorDue.length}
           tone={vendorDue.length ? "danger" : "good"}
@@ -2784,6 +2813,8 @@ function Overview({ inventory, attendance, employees, finance, orders, payments 
           sub={vendorDue.length ? `${vendorDue.filter((p) => p.daysLeft < 0).length} overdue \u00B7 ${vendorDue.filter((p) => p.daysLeft >= 0).length} due within 5 days` : "None due soon"}
         />
         <Card
+          icon={Receipt}
+          accent="green"
           label="Invoices due soon"
           value={dueSoonInvoices.length}
           tone={dueSoonInvoices.length ? "danger" : "good"}
