@@ -183,14 +183,21 @@ const monthKey = (d) => (d ? d.slice(0, 7) : "");
 const thisMonthKey = () => todayISO().slice(0, 7);
 
 // ---------- generic UI bits ----------
-function Card({ label, value, sub, tone = "default" }) {
+// Red pulsing highlight used for unpaid vendor bills that are due soon / overdue. It stops by itself
+// once those bills are marked Paid (they drop out of the due list).
+const BLINK_CSS = `@keyframes novaBlinkRed{0%,100%{background-color:#fff;border-color:#e5e5e5;box-shadow:0 0 0 0 rgba(220,38,38,0)}50%{background-color:#fee2e2;border-color:#dc2626;box-shadow:0 0 0 4px rgba(220,38,38,.25)}}
+.nova-blink-red{animation:novaBlinkRed 1.2s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.nova-blink-red{animation:none;background-color:#fee2e2;border-color:#dc2626}}`;
+
+function Card({ label, value, sub, tone = "default", blink = false }) {
   const toneMap = {
     default: "text-neutral-900",
     danger: "text-red-600",
     good: "text-emerald-600",
   };
   return (
-    <div className="bg-white border border-neutral-200 rounded-xl p-4 shadow-sm">
+    <div className={`bg-white border border-neutral-200 rounded-xl p-4 shadow-sm ${blink ? "nova-blink-red" : ""}`}>
+      {blink && <style>{BLINK_CSS}</style>}
       <div className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
         {label}
       </div>
@@ -286,6 +293,83 @@ function Modal({ title, onClose, children, wide, xl }) {
   );
 }
 
+// Date field that always shows and accepts dd/mm/yyyy (typing auto-inserts the slashes) and still has a
+// calendar picker. The stored value stays ISO (yyyy-mm-dd), so nothing else in the app changes. It calls
+// onChange with an event-like { target: { value } } so it drops in wherever <input type="date"> was used.
+function isoToDMY(iso) {
+  const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : "";
+}
+function dmyToISO(t) {
+  const m = String(t || "").match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (!m) return null;
+  const d = Number(m[1]), mo = Number(m[2]), y = Number(m[3]);
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  if (y < 1900 || dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;
+  return `${m[3]}-${m[2]}-${m[1]}`;
+}
+function DateInput({ value, onChange, className = "", min, max, disabled, placeholder = "dd/mm/yyyy", style }) {
+  const [text, setText] = useState(isoToDMY(value));
+  const [bad, setBad] = useState(false);
+  const picker = useRef(null);
+  useEffect(() => { setText(isoToDMY(value)); setBad(false); }, [value]);
+  const inRange = (iso) => (!min || iso >= min) && (!max || iso <= max);
+  const emit = (iso) => onChange && onChange({ target: { value: iso } });
+  const onType = (raw) => {
+    const digits = raw.replace(/\D/g, "").slice(0, 8);
+    let t = digits;
+    if (digits.length > 4) t = `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+    else if (digits.length > 2) t = `${digits.slice(0, 2)}/${digits.slice(2)}`;
+    setText(t);
+    if (!digits) { setBad(false); emit(""); return; }
+    if (t.length === 10) {
+      const iso = dmyToISO(t);
+      if (iso && inRange(iso)) { setBad(false); emit(iso); } else setBad(true);
+    } else setBad(false);
+  };
+  const toks = String(className).split(/\s+/).filter(Boolean);
+  const outer = toks.filter((c) => /^(w-|flex-|col-span-|min-w-|max-w-|shrink|grow)/.test(c));
+  const inner = toks.filter((c) => !outer.includes(c));
+  return (
+    <div className={`relative ${outer.join(" ") || "w-full"}`} style={style}>
+      <input
+        type="text"
+        inputMode="numeric"
+        autoComplete="off"
+        placeholder={placeholder}
+        maxLength={10}
+        disabled={disabled}
+        className={`${inner.join(" ")} w-full pr-8 ${bad ? "border-red-400" : ""}`}
+        value={text}
+        onChange={(e) => onType(e.target.value)}
+        onBlur={() => { if (dmyToISO(text) === null || !inRange(dmyToISO(text))) { setText(isoToDMY(value)); setBad(false); } }}
+      />
+      <button
+        type="button"
+        tabIndex={-1}
+        disabled={disabled}
+        aria-label="Pick date"
+        onClick={() => { const el = picker.current; if (!el) return; if (el.showPicker) { try { el.showPicker(); return; } catch (e) { /* fall through */ } } el.focus(); el.click(); }}
+        className="absolute right-2 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-red-600"
+      >
+        <CalendarDays size={15} />
+      </button>
+      <input
+        ref={picker}
+        type="date"
+        tabIndex={-1}
+        aria-hidden="true"
+        value={/^\d{4}-\d{2}-\d{2}$/.test(String(value || "")) ? value : ""}
+        min={min}
+        max={max}
+        disabled={disabled}
+        onChange={(e) => { if (e.target.value) emit(e.target.value); }}
+        style={{ position: "absolute", right: 8, bottom: 0, width: 1, height: 1, opacity: 0, pointerEvents: "none" }}
+      />
+    </div>
+  );
+}
+
 function Table({ columns, rows, onDelete, onEdit, emptyMsg, hideActions }) {
   if (!rows.length) {
     return (
@@ -317,7 +401,7 @@ function Table({ columns, rows, onDelete, onEdit, emptyMsg, hideActions }) {
             >
               {columns.map((c) => (
                 <td key={c.key} className="px-4 py-3 text-neutral-800">
-                  {c.render ? c.render(r) : r[c.key]}
+                  {c.render ? c.render(r) : /^\d{4}-\d{2}-\d{2}$/.test(String(r[c.key] ?? "")) ? formatDateDMY(r[c.key]) : r[c.key]}
                 </td>
               ))}
               {!hideActions && (
@@ -676,6 +760,7 @@ const ALL_TABS = [
   { id: "purchaseOrders", label: "Purchase Orders", icon: ClipboardList },
   { id: "clientPayments", label: "Client Payments", icon: CreditCard },
   { id: "vendorPayments", label: "Vendor Payments", icon: CreditCard },
+  { id: "employerMaster", label: "Employer Master Data", icon: Building2 },
   { id: "employees", label: "Employee Master Data", icon: Users },
   { id: "attendance", label: "Attendance", icon: CalendarCheck },
   { id: "payroll", label: "Payroll", icon: Receipt },
@@ -1039,7 +1124,7 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                   </Field>
                 </div>
                 <Field label="Date">
-                  <input type="date" className={inputCls} value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
+                  <DateInput className={inputCls} value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
                 </Field>
               </div>
             </QuotationSection>
@@ -1426,7 +1511,7 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                       <option value="OT">OT (Overtime)</option>
                     </select>
                     <input className={`${inputCls} col-span-2 px-2`} type="number" min="0" placeholder="&#x20B9; Cost" value={labForm.cost} onChange={(e) => setLabForm({ ...labForm, cost: e.target.value })} />
-                    <input className={`${inputCls} col-span-2 px-2`} type="date" value={labForm.date} onChange={(e) => setLabForm({ ...labForm, date: e.target.value })} />
+                    <DateInput className={`${inputCls} col-span-2 px-2`} value={labForm.date} onChange={(e) => setLabForm({ ...labForm, date: e.target.value })} />
                     <button onClick={addLabour} disabled={!labForm.employeeId || !labForm.cost} className="col-span-1 text-red-600 hover:text-red-700 disabled:opacity-30 flex justify-center" title="Add labour entry">
                       <Plus size={16} />
                     </button>
@@ -1651,11 +1736,11 @@ function QuotationTab({ quotations, setQuotations, inventory, machines, setMachi
                   </div>
                   <div className="col-span-3">
                     <span className="text-[11px] text-neutral-500">From</span>
-                    <input type="date" className={`${inputCls} w-full`} value={tlPick.from} onChange={(e) => setTlPick({ ...tlPick, from: e.target.value })} />
+                    <DateInput className={`${inputCls} w-full`} value={tlPick.from} onChange={(e) => setTlPick({ ...tlPick, from: e.target.value })} />
                   </div>
                   <div className="col-span-3">
                     <span className="text-[11px] text-neutral-500">To</span>
-                    <input type="date" className={`${inputCls} w-full`} min={tlPick.from || undefined} value={tlPick.to} onChange={(e) => setTlPick({ ...tlPick, to: e.target.value })} />
+                    <DateInput className={`${inputCls} w-full`} min={tlPick.from || undefined} value={tlPick.to} onChange={(e) => setTlPick({ ...tlPick, to: e.target.value })} />
                   </div>
                   <button
                     onClick={addTimeline}
@@ -2412,6 +2497,7 @@ export default function NovaOps() {
             setWhatsappRecipients={setWhatsappRecipients}
           />
         )}
+        {tab === "employerMaster" && <EmployerMasterTab company={company} setCompany={setCompany} />}
         {tab === "employees" && (
           <EmployeesTab
             employees={employees}
@@ -2588,8 +2674,9 @@ function VendorDueAlertInline({ payments }) {
 
 function VendorDueAlert({ rows }) {
   return (
-    <div className="bg-white border border-amber-200 rounded-xl p-4">
-      <div className="flex items-center gap-2 text-amber-600 font-semibold text-sm mb-2">
+    <div className="bg-white border border-red-300 rounded-xl p-4 nova-blink-red">
+      <style>{BLINK_CSS}</style>
+      <div className="flex items-center gap-2 text-red-600 font-semibold text-sm mb-2">
         <AlertTriangle size={16} /> Vendor bills due within 5 days
       </div>
       <ul className="text-sm text-neutral-700 space-y-1">
@@ -2669,6 +2756,7 @@ function Overview({ inventory, attendance, employees, finance, orders, payments 
           label="Vendor bills due soon"
           value={vendorDue.length}
           tone={vendorDue.length ? "danger" : "good"}
+          blink={vendorDue.length > 0}
           sub={vendorDue.length ? "Within 5 days or overdue" : "None due soon"}
         />
         <Card
@@ -2809,14 +2897,14 @@ function excelCellToISODate(v) {
   return isNaN(d.getTime()) ? "" : d.toISOString().slice(0, 10);
 }
 
-// Displays a stored ISO "YYYY-MM-DD" date as "DD-MM-YYYY" everywhere in the
+// Displays a stored ISO "YYYY-MM-DD" date as "DD/MM/YYYY" everywhere in the
 // UI/PDF - used only for display, never for storage.
 function formatDateDMY(iso) {
   // Records imported earlier may hold a raw Excel serial (e.g. "46327") - convert on display.
   if (/^\d{5}$/.test(String(iso || "").trim())) iso = excelCellToISODate(Number(iso));
   const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!m) return iso ? String(iso) : "\u2014";
-  return `${m[3]}-${m[2]}-${m[1]}`;
+  return `${m[3]}/${m[2]}/${m[1]}`;
 }
 
 // Downloads a blank .xlsx with exactly the column headers the importer
@@ -3596,7 +3684,7 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
               <input type="number" className={inputCls} value={form.unitCost} onChange={(e) => setForm({ ...form, unitCost: e.target.value })} />
             </Field>
             <Field label="Date">
-              <input type="date" className={inputCls} value={form.lastTxnDate} onChange={(e) => setForm({ ...form, lastTxnDate: e.target.value })} />
+              <DateInput className={inputCls} value={form.lastTxnDate} onChange={(e) => setForm({ ...form, lastTxnDate: e.target.value })} />
             </Field>
             <Field label="Opening Balance / Purchase">
               <select className={inputCls} value={form.lastTxnType || "Purchase"} onChange={(e) => setForm({ ...form, lastTxnType: e.target.value })}>
@@ -3642,8 +3730,8 @@ const ASSET_EXPORT_COLUMNS = [
   { label: "Asset ID", value: (a) => a.assetId || "" },
   { label: "Description", value: (a) => a.name || "" },
   { label: "Category", value: (a) => a.category || "" },
-  { label: "Purchase Date", value: (a) => a.purchaseDate || "" },
-  { label: "Expiry Date", value: (a) => a.expiryDate || "" },
+  { label: "Purchase Date", value: (a) => (a.purchaseDate ? formatDateDMY(a.purchaseDate) : "") },
+  { label: "Expiry Date", value: (a) => (a.expiryDate ? formatDateDMY(a.expiryDate) : "") },
   { label: "Value", value: (a) => Number(a.value || 0) },
   { label: "Residual (5%)", value: (a) => Number(a.value || 0) * 0.05 },
   { label: "Source", value: (a) => (a.fromCapex ? "CAPEX" : "Manual") },
@@ -3747,7 +3835,7 @@ function AssetsTab({ assets, setAssets, company, setPrintContent, setPrintTitle 
             render: (r) => {
               const info = expiryTone(r.expiryDate);
               return r.expiryDate ? (
-                <span>{r.expiryDate} {info && <Pill tone={info.tone}>{info.text}</Pill>}</span>
+                <span>{formatDateDMY(r.expiryDate)} {info && <Pill tone={info.tone}>{info.text}</Pill>}</span>
               ) : (
                 <span className="text-neutral-300">&#x2014;</span>
               );
@@ -3791,10 +3879,10 @@ function AssetsTab({ assets, setAssets, company, setPrintContent, setPrintTitle 
               <input type="number" className={inputCls} value={form.value} onChange={(e) => setForm({ ...form, value: e.target.value })} />
             </Field>
             <Field label="Purchase Date">
-              <input type="date" className={inputCls} value={form.purchaseDate} onChange={(e) => setForm({ ...form, purchaseDate: e.target.value })} />
+              <DateInput className={inputCls} value={form.purchaseDate} onChange={(e) => setForm({ ...form, purchaseDate: e.target.value })} />
             </Field>
             <Field label="Expiry Date (warranty/AMC, if any)">
-              <input type="date" className={inputCls} value={form.expiryDate} onChange={(e) => setForm({ ...form, expiryDate: e.target.value })} />
+              <DateInput className={inputCls} value={form.expiryDate} onChange={(e) => setForm({ ...form, expiryDate: e.target.value })} />
             </Field>
           </div>
           {activeId && <AttachmentsField recordId={activeId} label="Asset bills / purchase proof" />}
@@ -3964,7 +4052,7 @@ function AttendanceTab({ records, setRecords, employees, company, setPrintConten
   const buildWhatsAppMessage = () => {
     const lines = [
       `*${company.name} \u2014 Daily Attendance*`,
-      `Date: ${date}`,
+      `Date: ${formatDateDMY(date)}`,
       "",
       `Total No. of Employees: ${totalEmployees}`,
       `Present: ${presentCount}`,
@@ -4070,8 +4158,8 @@ function AttendanceTab({ records, setRecords, employees, company, setPrintConten
       <div className="flex justify-between items-center flex-wrap gap-3">
         <h2 className="font-bold text-lg text-neutral-900">Attendance</h2>
         <div className="flex items-center gap-2">
-          <input
-            type="date"
+          <DateInput
+           
             className={inputCls}
             value={date}
             max={todayISO()}
@@ -4084,7 +4172,7 @@ function AttendanceTab({ records, setRecords, employees, company, setPrintConten
       {isFutureDate && (
         <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-2 text-xs text-red-700 flex items-center gap-2">
           <AlertTriangle size={14} className="shrink-0" />
-          <span><strong>{date}</strong> is a future date. Attendance can only be recorded for today or an earlier date &#x2014; this entry will not be saved.</span>
+          <span><strong>{formatDateDMY(date)}</strong> is a future date. Attendance can only be recorded for today or an earlier date &#x2014; this entry will not be saved.</span>
         </div>
       )}
 
@@ -4243,13 +4331,13 @@ function AttendanceTab({ records, setRecords, employees, company, setPrintConten
               <option value="month">Month</option>
             </select>
             {historyMode === "day" && (
-              <input type="date" className={inputCls} value={historyDay} onChange={(e) => setHistoryDay(e.target.value)} />
+              <DateInput className={inputCls} value={historyDay} onChange={(e) => setHistoryDay(e.target.value)} />
             )}
             {historyMode === "range" && (
               <>
-                <input type="date" className={inputCls} value={rangeFrom} onChange={(e) => setRangeFrom(e.target.value)} />
+                <DateInput className={inputCls} value={rangeFrom} onChange={(e) => setRangeFrom(e.target.value)} />
                 <span className="text-xs text-neutral-400">to</span>
-                <input type="date" className={inputCls} value={rangeTo} onChange={(e) => setRangeTo(e.target.value)} />
+                <DateInput className={inputCls} value={rangeTo} onChange={(e) => setRangeTo(e.target.value)} />
               </>
             )}
             {historyMode === "month" && (
@@ -4288,7 +4376,7 @@ function AttendanceTab({ records, setRecords, employees, company, setPrintConten
         <Modal title="Edit attendance record" onClose={() => setEditRow(null)}>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Date">
-              <input type="date" className={inputCls} value={editRow.date} onChange={(e) => setEditRow({ ...editRow, date: e.target.value })} />
+              <DateInput className={inputCls} value={editRow.date} onChange={(e) => setEditRow({ ...editRow, date: e.target.value })} />
             </Field>
             <Field label="Status">
               <select className={inputCls} value={editRow.status} onChange={(e) => setEditRow({ ...editRow, status: e.target.value })}>
@@ -4556,11 +4644,11 @@ function EmployeesTab({ employees, setEmployees, masters, setMasters, company, s
                 {form.email && !isEmail(form.email) && <span className="text-[11px] text-red-600">Enter a valid email address.</span>}
               </Field>
               <Field label="Joining date">
-                <input type="date" className={inputCls} min="1980-01-01" max="2099-12-31" value={form.joiningDate}
+                <DateInput className={inputCls} min="1980-01-01" max="2099-12-31" value={form.joiningDate}
                   onChange={(e) => setForm({ ...form, joiningDate: sanitizeDateInput(e.target.value, form.joiningDate) })} />
               </Field>
               <Field label="Date of birth">
-                <input type="date" className={inputCls} min="1940-01-01" max={todayISO()} value={form.dob}
+                <DateInput className={inputCls} min="1940-01-01" max={todayISO()} value={form.dob}
                   onChange={(e) => setForm({ ...form, dob: sanitizeDateInput(e.target.value, form.dob) })} />
               </Field>
               <MasterSelect label="Blood group" value={form.bloodGroup} onChange={(v) => setForm({ ...form, bloodGroup: v })} options={m.bloodGroups} onManage={() => setManage("bloodGroups")} />
@@ -4804,7 +4892,7 @@ function OrdersPrintLayout({ orders, company }) {
               <td style={cell}>{o.name}</td>
               <td style={cell}>{o.client}</td>
               <td style={cell}>{o.status}</td>
-              <td style={cell}>{o.startDate}</td>
+              <td style={cell}>{formatDateDMY(o.startDate)}</td>
               <td style={cell}>{o.deadline}</td>
               <td style={{ ...cell, textAlign: "right" }}>{fmt(o.value)}</td>
             </tr>
@@ -4895,8 +4983,8 @@ function AssetPrintLayout({ assets, company, totalValue, residualValue, netValue
               <td style={cell}>{a.assetId || "\u2014"}</td>
               <td style={cell}>{a.name}</td>
               <td style={cell}>{a.category}</td>
-              <td style={cell}>{a.purchaseDate}</td>
-              <td style={cell}>{a.expiryDate}</td>
+              <td style={cell}>{formatDateDMY(a.purchaseDate)}</td>
+              <td style={cell}>{formatDateDMY(a.expiryDate)}</td>
               <td style={{ ...cell, textAlign: "right" }}>{fmt(a.value)}</td>
               <td style={{ ...cell, textAlign: "right" }}>{fmt(Number(a.value || 0) * residualRate)}</td>
             </tr>
@@ -4938,7 +5026,7 @@ function EmployeeListPrintLayout({ employees, company }) {
               <td style={{ border: "1px solid #ddd", padding: "5px" }}>{e.role}</td>
               <td style={{ border: "1px solid #ddd", padding: "5px" }}>{e.department}</td>
               <td style={{ border: "1px solid #ddd", padding: "5px" }}>{e.workStatus}</td>
-              <td style={{ border: "1px solid #ddd", padding: "5px" }}>{e.joiningDate}</td>
+              <td style={{ border: "1px solid #ddd", padding: "5px" }}>{formatDateDMY(e.joiningDate)}</td>
               <td style={{ border: "1px solid #ddd", padding: "5px", textAlign: "right" }}>{fmt(e.salary)}</td>
               <td style={{ border: "1px solid #ddd", padding: "5px" }}>{e.pfNumber}</td>
               <td style={{ border: "1px solid #ddd", padding: "5px" }}>{e.esiNumber}</td>
@@ -4976,7 +5064,7 @@ function FinanceListPrintLayout({ entries, type, total, company, isCapex }) {
         <tbody>
           {entries.map((e, i) => (
             <tr key={e.id || i}>
-              <td style={cell}>{e.date}</td>
+              <td style={cell}>{formatDateDMY(e.date)}</td>
               <td style={cell}>{e.category}</td>
               <td style={cell}>{e.description}</td>
               {isCapex && <td style={{ ...cell, textAlign: "right" }}>{fmt(e.unitPrice)}</td>}
@@ -5169,7 +5257,7 @@ function AttendancePrintLayout({ records, employees, company, periodLabel }) {
         <tbody>
           {records.map((r, i) => (
             <tr key={r.id || i}>
-              <td style={cell}>{r.date}</td>
+              <td style={cell}>{formatDateDMY(r.date)}</td>
               <td style={cell}>{r.employeeName}</td>
               <td style={cell}>{r.status}</td>
               <td style={cell}>{r.hasPermission ? r.permissionSlot || "" : ""}</td>
@@ -5477,7 +5565,7 @@ function FinanceTab({ entries, setEntries, type, assets, setAssets, company, set
               <input className={inputCls} value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} placeholder={type === "CapEx" ? "e.g. Machinery, Equipment" : "e.g. Rent, Raw material"} />
             </Field>
             <Field label="Date">
-              <input type="date" className={inputCls} value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
+              <DateInput className={inputCls} value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
             </Field>
             {isCapex ? (
               <>
@@ -5645,10 +5733,10 @@ function OrdersTab({ orders, setOrders, company, partyRegistrations, setPrintCon
               <input type="number" className={inputCls} value={form.value} onChange={(e) => setForm({ ...form, value: e.target.value })} />
             </Field>
             <Field label="Start date">
-              <input type="date" className={inputCls} value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} />
+              <DateInput className={inputCls} value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} />
             </Field>
             <Field label="Deadline">
-              <input type="date" className={inputCls} value={form.deadline} onChange={(e) => setForm({ ...form, deadline: e.target.value })} />
+              <DateInput className={inputCls} value={form.deadline} onChange={(e) => setForm({ ...form, deadline: e.target.value })} />
             </Field>
           </div>
           {activeId && <AttachmentsField recordId={activeId} label="Quotation Files" />}
@@ -5787,11 +5875,11 @@ function TimelineBlock({ rows = [], onChange, tags, setTags }) {
         </div>
         <div className="col-span-3">
           <span className="text-[11px] text-neutral-500">From</span>
-          <input type="date" className={`${inputCls} w-full`} value={pick.from} onChange={(e) => setPick({ ...pick, from: e.target.value })} />
+          <DateInput className={`${inputCls} w-full`} value={pick.from} onChange={(e) => setPick({ ...pick, from: e.target.value })} />
         </div>
         <div className="col-span-3">
           <span className="text-[11px] text-neutral-500">To</span>
-          <input type="date" className={`${inputCls} w-full`} min={pick.from || undefined} value={pick.to} onChange={(e) => setPick({ ...pick, to: e.target.value })} />
+          <DateInput className={`${inputCls} w-full`} min={pick.from || undefined} value={pick.to} onChange={(e) => setPick({ ...pick, to: e.target.value })} />
         </div>
         <button onClick={add} disabled={!pick.tagId || !pick.from || !pick.to || bad} className="col-span-2 text-red-600 hover:text-red-700 disabled:opacity-30 flex justify-center pb-2" title="Add timeline stage">
           <Plus size={18} />
@@ -6144,7 +6232,7 @@ function InvoiceSection({ order, updateOrder, company, partyRegistrations = [], 
   const small = `${inputCls} w-full mt-1`;
   const dateField = (label, key) => (
     <label className="text-xs text-neutral-500 block">{label}
-      <input type="date" className={small} value={inv[key] || ""} onChange={(e) => patch({ [key]: e.target.value })} />
+      <DateInput className={small} value={inv[key] || ""} onChange={(e) => patch({ [key]: e.target.value })} />
     </label>
   );
   const textField = (label, key, ph) => (
@@ -6316,7 +6404,7 @@ function InvoiceSection({ order, updateOrder, company, partyRegistrations = [], 
           <div className="text-[11px] text-neutral-500 pt-1">{inrWords(totals.total)}</div>
         </div>
       </div>
-      <p className="text-[11px] text-neutral-400">Bank details, State name &amp; code are taken from Company details in Delivery Documents.</p>
+      <p className="text-[11px] text-neutral-400">Bank details, State name &amp; code are taken from Company Details in Employer Master Data.</p>
     </div>
   );
 }
@@ -6679,7 +6767,7 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
                     <td className="px-3 py-1.5 text-right">{e.qty}{e.unit ? ` ${e.unit}` : ""}</td>
                     <td className="px-3 py-1.5 text-right">{fmt(e.unitCost)}</td>
                     <td className="px-3 py-1.5 text-right">{fmt(e.cost)}</td>
-                    <td className="px-3 py-1.5">{e.date}</td>
+                    <td className="px-3 py-1.5">{formatDateDMY(e.date)}</td>
                     <td className="px-3 py-1.5">{e.lotDate ? formatDateDMY(e.lotDate) : "\u2014"}</td>
                     <td className="px-3 py-1.5 text-right">
                       <button onClick={() => { if (window.confirm("Remove this item allocation?")) removeProduct(e.id); }} className="text-neutral-400 hover:text-red-600">
@@ -6768,7 +6856,7 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
               </select>
             </label>
             <label className="col-span-6 md:col-span-3 text-[11px] text-neutral-500">Needed by
-              <input type="date" className={`${inputCls} w-full`} value={reqForm.neededBy} onChange={(e) => setReqForm({ ...reqForm, neededBy: e.target.value })} />
+              <DateInput className={`${inputCls} w-full`} value={reqForm.neededBy} onChange={(e) => setReqForm({ ...reqForm, neededBy: e.target.value })} />
             </label>
             <label className="col-span-12 md:col-span-6 text-[11px] text-neutral-500">Note for Inventory
               <input className={`${inputCls} w-full`} placeholder="Optional &#x2014; grade, brand, vendor preference&#x2026;" value={reqForm.note} onChange={(e) => setReqForm({ ...reqForm, note: e.target.value })} />
@@ -6911,7 +6999,7 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
                       <Pill tone={e.shiftType === "OT" ? "amber" : "gray"}>{e.shiftType === "OT" ? "OT" : "GS"}</Pill>
                     </td>
                     <td className="px-3 py-1.5 text-right">{fmt(e.cost)}</td>
-                    <td className="px-3 py-1.5">{e.date}</td>
+                    <td className="px-3 py-1.5">{formatDateDMY(e.date)}</td>
                     <td className="px-3 py-1.5 text-right">
                       <button onClick={() => { if (window.confirm("Remove this employee entry?")) removeEmployeeEntry(e.id); }} className="text-neutral-400 hover:text-red-600">
                         <Trash2 size={13} />
@@ -6956,9 +7044,9 @@ function ProjectTrackSheetTab({ orders, setOrders, inventory, setInventory, empl
             value={empForm.cost}
             onChange={(e) => setEmpForm({ ...empForm, cost: e.target.value })}
           />
-          <input
+          <DateInput
             className={`${inputCls} col-span-2 px-2`}
-            type="date"
+           
             value={empForm.date}
             onChange={(e) => setEmpForm({ ...empForm, date: e.target.value })}
           />
@@ -7072,7 +7160,7 @@ function ProjectTrackSheetPrintLayout({ order, productAllocations, employeeEntri
               <td style={{ padding: 4, textAlign: "right" }}>{e.qty}{e.unit ? ` ${e.unit}` : ""}</td>
               <td style={{ padding: 4, textAlign: "right" }}>{fmt(e.unitCost)}</td>
               <td style={{ padding: 4, textAlign: "right" }}>{fmt(e.cost)}</td>
-              <td style={{ padding: 4 }}>{e.date}</td>
+              <td style={{ padding: 4 }}>{formatDateDMY(e.date)}</td>
             </tr>
           ))}
         </tbody>
@@ -7096,7 +7184,7 @@ function ProjectTrackSheetPrintLayout({ order, productAllocations, employeeEntri
               <td style={{ padding: 4, textAlign: "right" }}>{e.hours || "\u2014"}</td>
               <td style={{ padding: 4 }}>{e.shiftType === "OT" ? "OT" : "GS"}</td>
               <td style={{ padding: 4, textAlign: "right" }}>{fmt(e.cost)}</td>
-              <td style={{ padding: 4 }}>{e.date}</td>
+              <td style={{ padding: 4 }}>{formatDateDMY(e.date)}</td>
             </tr>
           ))}
         </tbody>
@@ -7450,11 +7538,11 @@ function PaymentsTab({ payments, setPayments, partyType, partyRegistrations, ord
               )}
             </Field>
             <Field label="Date">
-              <input type="date" className={inputCls} value={form.date} disabled={!!form.poId} onChange={(e) => setForm({ ...form, date: e.target.value })} />
+              <DateInput className={inputCls} value={form.date} disabled={!!form.poId} onChange={(e) => setForm({ ...form, date: e.target.value })} />
             </Field>
             <Field label="Invoice closing date (due)">
-              <input
-                type="date"
+              <DateInput
+               
                 className={inputCls}
                 value={form.dueDate}
                 onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
@@ -7504,9 +7592,9 @@ function PaymentsTab({ payments, setPayments, partyType, partyRegistrations, ord
                       value={inst.amount}
                       onChange={(e) => updateInstallment(idx, "amount", e.target.value)}
                     />
-                    <input
+                    <DateInput
                       className={`${inputCls} col-span-2 px-2`}
-                      type="date"
+                     
                       value={inst.date}
                       onChange={(e) => updateInstallment(idx, "date", e.target.value)}
                     />
@@ -7595,8 +7683,8 @@ function PaymentsPrintLayout({ rows, partyType, isClient, displayStatus, company
               <td style={{ padding: 4, textAlign: "right" }}>{fmt(r.amount)}</td>
               {isClient && <td style={{ padding: 4, textAlign: "right" }}>{fmt(paymentReceived(r))}</td>}
               {isClient && <td style={{ padding: 4, textAlign: "right" }}>{fmt(Number(r.amount || 0) - paymentReceived(r))}</td>}
-              <td style={{ padding: 4 }}>{r.date}</td>
-              <td style={{ padding: 4 }}>{r.dueDate || "\u2014"}</td>
+              <td style={{ padding: 4 }}>{formatDateDMY(r.date)}</td>
+              <td style={{ padding: 4 }}>{formatDateDMY(r.dueDate) || "\u2014"}</td>
               <td style={{ padding: 4 }}>{displayStatus(r)}</td>
               <td style={{ padding: 4 }}>{r.reference || "\u2014"}</td>
             </tr>
@@ -7633,6 +7721,78 @@ const blankChallan = () => ({
   challanType: "Others",
   items: [blankItemRow()],
 });
+
+// ---------- EMPLOYER MASTER DATA ----------
+// Company-level master data. Sub-tabs along the top (just "Company Details" for now) so more
+// employer-side masters can be added later without another sidebar entry.
+function EmployerMasterTab({ company, setCompany }) {
+  const [sub, setSub] = useState("company");
+  return (
+    <div className="space-y-4">
+      <h2 className="font-bold text-lg text-neutral-900">Employer Master Data</h2>
+      <div className="flex gap-2 border-b border-neutral-200 pb-3">
+        {[["company", "Company Details"]].map(([id, label]) => (
+          <button key={id} onClick={() => setSub(id)}
+            className={`px-4 py-1.5 rounded-full text-sm font-semibold transition ${sub === id ? "bg-red-600 text-white" : "bg-neutral-100 text-neutral-600 hover:bg-neutral-200"}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {sub === "company" && (
+      <div className="bg-white border border-neutral-200 rounded-xl p-4 space-y-3">
+        <div className="text-sm font-semibold text-neutral-800">Company details (shown on delivery challans, quotations, purchase orders and invoices)</div>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Company name">
+            <input className={inputCls} value={company.name} onChange={(e) => setCompany({ ...company, name: e.target.value })} />
+          </Field>
+          <Field label="GSTIN">
+            <input className={inputCls} value={company.gstin} maxLength={15} onChange={(e) => setCompany({ ...company, gstin: formatGSTINStrict(e.target.value) })} />
+          </Field>
+          {[["address1", "Address line 1"], ["address2", "Address line 2"], ["address3", "Address line 3"]].map(([key, label]) => (
+            <div className="col-span-2" key={key}>
+              <Field label={label}>
+                <input
+                  className={inputCls}
+                  value={key === "address1" ? (company.address1 ?? company.address ?? "") : (company[key] || "")}
+                  onChange={(e) => {
+                    const next = { ...company, address1: company.address1 ?? company.address ?? "", [key]: e.target.value };
+                    // Printed documents read `address`, so keep it as the three lines joined together.
+                    next.address = [next.address1, next.address2, next.address3].map((x) => String(x || "").trim()).filter(Boolean).join(", ");
+                    setCompany(next);
+                  }}
+                />
+              </Field>
+            </div>
+          ))}
+          <Field label="State name">
+            <input className={inputCls} value={company.state || ""} placeholder="Tamil Nadu" onChange={(e) => setCompany({ ...company, state: e.target.value })} />
+          </Field>
+          <Field label="State code">
+            <input className={inputCls} value={company.stateCode || ""} maxLength={2} placeholder="33" onChange={(e) => setCompany({ ...company, stateCode: e.target.value.replace(/\D/g, "") })} />
+          </Field>
+          <Field label="Bank name">
+            <input className={inputCls} value={company.bankName || ""} onChange={(e) => setCompany({ ...company, bankName: e.target.value })} />
+          </Field>
+          <Field label="A/c No.">
+            <input className={inputCls} value={company.bankAccount || ""} onChange={(e) => setCompany({ ...company, bankAccount: e.target.value })} />
+          </Field>
+          <div className="col-span-2">
+            <Field label="Branch & IFS Code">
+              <input className={inputCls} value={company.bankBranchIfsc || ""} placeholder="e.g. Poonamallee & SBIN0001234" onChange={(e) => setCompany({ ...company, bankBranchIfsc: e.target.value })} />
+            </Field>
+          </div>
+          <Field label="Phone">
+            <input className={inputCls} value={company.phone || ""} onChange={(e) => setCompany({ ...company, phone: e.target.value })} />
+          </Field>
+          <Field label="Email">
+            <input type="email" className={inputCls} value={company.email || ""} onChange={(e) => setCompany({ ...company, email: e.target.value })} />
+          </Field>
+        </div>
+      </div>
+      )}
+    </div>
+  );
+}
 
 function DeliveryDocsTab({ docs, setDocs, company, setCompany, orders, partyRegistrations, setPrintContent, setPrintTitle }) {
   const [open, setOpen] = useState(false);
@@ -7686,56 +7846,7 @@ function DeliveryDocsTab({ docs, setDocs, company, setCompany, orders, partyRegi
         </p>
       </div>
 
-      <div className="bg-white border border-neutral-200 rounded-xl p-4 space-y-3">
-        <div className="text-sm font-semibold text-neutral-800">Company details (shown on printed documents)</div>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Company name">
-            <input className={inputCls} value={company.name} onChange={(e) => setCompany({ ...company, name: e.target.value })} />
-          </Field>
-          <Field label="GSTIN">
-            <input className={inputCls} value={company.gstin} maxLength={15} onChange={(e) => setCompany({ ...company, gstin: formatGSTINStrict(e.target.value) })} />
-          </Field>
-          {[["address1", "Address line 1"], ["address2", "Address line 2"], ["address3", "Address line 3"]].map(([key, label]) => (
-            <div className="col-span-2" key={key}>
-              <Field label={label}>
-                <input
-                  className={inputCls}
-                  value={key === "address1" ? (company.address1 ?? company.address ?? "") : (company[key] || "")}
-                  onChange={(e) => {
-                    const next = { ...company, address1: company.address1 ?? company.address ?? "", [key]: e.target.value };
-                    // Printed documents read `address`, so keep it as the three lines joined together.
-                    next.address = [next.address1, next.address2, next.address3].map((x) => String(x || "").trim()).filter(Boolean).join(", ");
-                    setCompany(next);
-                  }}
-                />
-              </Field>
-            </div>
-          ))}
-          <Field label="State name">
-            <input className={inputCls} value={company.state || ""} placeholder="Tamil Nadu" onChange={(e) => setCompany({ ...company, state: e.target.value })} />
-          </Field>
-          <Field label="State code">
-            <input className={inputCls} value={company.stateCode || ""} maxLength={2} placeholder="33" onChange={(e) => setCompany({ ...company, stateCode: e.target.value.replace(/\D/g, "") })} />
-          </Field>
-          <Field label="Bank name">
-            <input className={inputCls} value={company.bankName || ""} onChange={(e) => setCompany({ ...company, bankName: e.target.value })} />
-          </Field>
-          <Field label="A/c No.">
-            <input className={inputCls} value={company.bankAccount || ""} onChange={(e) => setCompany({ ...company, bankAccount: e.target.value })} />
-          </Field>
-          <div className="col-span-2">
-            <Field label="Branch & IFS Code">
-              <input className={inputCls} value={company.bankBranchIfsc || ""} placeholder="e.g. Poonamallee & SBIN0001234" onChange={(e) => setCompany({ ...company, bankBranchIfsc: e.target.value })} />
-            </Field>
-          </div>
-          <Field label="Phone">
-            <input className={inputCls} value={company.phone || ""} onChange={(e) => setCompany({ ...company, phone: e.target.value })} />
-          </Field>
-          <Field label="Email">
-            <input type="email" className={inputCls} value={company.email || ""} onChange={(e) => setCompany({ ...company, email: e.target.value })} />
-          </Field>
-        </div>
-      </div>
+      <p className="text-xs text-neutral-400">Company name, address, GSTIN and bank details are now maintained in <b>Employer Master Data &rarr; Company Details</b>.</p>
 
       <div className="flex justify-between items-center">
         <h3 className="font-semibold text-neutral-800 text-sm">Challans</h3>
@@ -7776,7 +7887,7 @@ function DeliveryDocsTab({ docs, setDocs, company, setCompany, orders, partyRegi
                 <input className={inputCls} value={form.challanNo} onChange={(e) => setForm({ ...form, challanNo: e.target.value })} />
               </Field>
               <Field label="Date">
-                <input type="date" className={inputCls} value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
+                <DateInput className={inputCls} value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
               </Field>
               <PartyPicker
                 key={editingId || activeId}
@@ -7857,7 +7968,7 @@ function DeliveryDocsTab({ docs, setDocs, company, setCompany, orders, partyRegi
                   <input className={inputCls} value={form.ewayBillNo} onChange={(e) => setForm({ ...form, ewayBillNo: e.target.value })} placeholder="e.g. 1234 5678 9012" />
                 </Field>
                 <Field label="Generated on">
-                  <input type="date" className={inputCls} value={form.ewayBillDate} onChange={(e) => setForm({ ...form, ewayBillDate: e.target.value })} />
+                  <DateInput className={inputCls} value={form.ewayBillDate} onChange={(e) => setForm({ ...form, ewayBillDate: e.target.value })} />
                 </Field>
               </div>
             </div>
@@ -8008,7 +8119,7 @@ function ChallanPrintLayout({ doc, company, copyLabel }) {
             <td style={{ verticalAlign: "top", width: "45%" }}>
               <table style={{ width: "100%", fontSize: "12px" }}>
                 <tbody>
-                  <tr><td style={{ color: "#888", padding: "2px 0" }}>Challan Date :</td><td style={{ textAlign: "right", padding: "2px 0" }}>{doc.date}</td></tr>
+                  <tr><td style={{ color: "#888", padding: "2px 0" }}>Challan Date :</td><td style={{ textAlign: "right", padding: "2px 0" }}>{formatDateDMY(doc.date)}</td></tr>
                   {doc.refNote && <tr><td style={{ color: "#888", padding: "2px 0" }}>Ref# :</td><td style={{ textAlign: "right", padding: "2px 0" }}>{doc.refNote}</td></tr>}
                   <tr><td style={{ color: "#888", padding: "2px 0" }}>Challan Type :</td><td style={{ textAlign: "right", padding: "2px 0" }}>{doc.challanType}</td></tr>
                 </tbody>
@@ -8294,7 +8405,7 @@ function PurchaseOrderTab({ purchaseOrders, setPurchaseOrders, payments = [], se
               )}
             </Field>
             <Field label="Date">
-              <input type="date" className={inputCls} value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
+              <DateInput className={inputCls} value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
             </Field>
 
             <PartyPicker
@@ -8482,7 +8593,7 @@ function PurchaseOrderPrintLayout({ po, company }) {
         <div style={{ textAlign: "right" }}>
           <h2 style={{ fontSize: 18, margin: 0 }}>PURCHASE ORDER</h2>
           <p style={{ fontSize: 12, margin: 0 }}>PO No: <strong>{po.poNumber}</strong></p>
-          <p style={{ fontSize: 12, margin: 0 }}>Date: {po.date}</p>
+          <p style={{ fontSize: 12, margin: 0 }}>Date: {formatDateDMY(po.date)}</p>
         </div>
       </div>
 
@@ -8632,7 +8743,7 @@ const monthTitle = (key) => {
 const payslipDueDate = (key) => {
   const [y, m] = key.split("-").map(Number);
   const d = new Date(y, m, PAYSLIP_DUE_DAY); // month index m = following month
-  return d.toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+  return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
 };
 
 function DashCard({ children, tint }) {
@@ -9138,7 +9249,7 @@ function PayrollTab({ slips, setSlips, employees, attendance, company, isAdmin, 
                 <div><strong>Department:</strong> {selectedEmployee.department || "\u2014"}</div>
                 <div><strong>Designation:</strong> {selectedEmployee.role || "\u2014"}</div>
                 <div><strong>Work status:</strong> {selectedEmployee.workStatus || "\u2014"}</div>
-                <div><strong>DOJ:</strong> {selectedEmployee.joiningDate || "\u2014"}</div>
+                <div><strong>DOJ:</strong> {formatDateDMY(selectedEmployee.joiningDate) || "\u2014"}</div>
                 <div><strong>Bank:</strong> {selectedEmployee.bankName || "\u2014"} {selectedEmployee.accountNumber ? `(${selectedEmployee.accountNumber})` : ""}</div>
                 <div><strong>IFSC:</strong> {selectedEmployee.ifsc || "\u2014"}</div>
                 <div><strong>UAN (PF):</strong> {selectedEmployee.pfNumber || "\u2014"}</div>
@@ -9215,7 +9326,7 @@ function PayrollTab({ slips, setSlips, employees, attendance, company, isAdmin, 
                   </select>
                 </Field>
                 <Field label="Payment date">
-                  <input type="date" className={inputCls} value={form.paymentDate} onChange={(e) => setForm({ ...form, paymentDate: e.target.value })} />
+                  <DateInput className={inputCls} value={form.paymentDate} onChange={(e) => setForm({ ...form, paymentDate: e.target.value })} />
                 </Field>
               </div>
             </div>
@@ -9256,11 +9367,11 @@ function SalarySlipPrintLayout({ slip, employee, company }) {
         <tbody>
           <tr><td style={labelCell}>Employee Name</td><td style={cell}>{employee?.name}</td><td style={labelCell}>Employee ID</td><td style={cell}>{employee?.employeeId}</td></tr>
           <tr><td style={labelCell}>Department</td><td style={cell}>{employee?.department}</td><td style={labelCell}>Designation</td><td style={cell}>{employee?.role}</td></tr>
-          <tr><td style={labelCell}>Work Status</td><td style={cell}>{employee?.workStatus}</td><td style={labelCell}>Date of Joining</td><td style={cell}>{employee?.joiningDate}</td></tr>
+          <tr><td style={labelCell}>Work Status</td><td style={cell}>{employee?.workStatus}</td><td style={labelCell}>Date of Joining</td><td style={cell}>{formatDateDMY(employee?.joiningDate)}</td></tr>
           <tr><td style={labelCell}>Bank Name</td><td style={cell}>{employee?.bankName}</td><td style={labelCell}>Account Number</td><td style={cell}>{employee?.accountNumber}</td></tr>
           <tr><td style={labelCell}>IFSC Code</td><td style={cell}>{employee?.ifsc}</td><td style={labelCell}>UAN (PF)</td><td style={cell}>{employee?.pfNumber}</td></tr>
           <tr><td style={labelCell}>ESI Number</td><td style={cell}>{employee?.esiNumber}</td><td style={labelCell}>PAN Number</td><td style={cell}>{employee?.pan}</td></tr>
-          <tr><td style={labelCell}>Aadhaar Number</td><td style={cell}>{employee?.aadhaar}</td><td style={labelCell}>Payment Date</td><td style={cell}>{slip.paymentDate}</td></tr>
+          <tr><td style={labelCell}>Aadhaar Number</td><td style={cell}>{employee?.aadhaar}</td><td style={labelCell}>Payment Date</td><td style={cell}>{formatDateDMY(slip.paymentDate)}</td></tr>
         </tbody>
       </table>
 
@@ -9429,7 +9540,7 @@ function LegalDocsTab({ docs, setDocs, customCategories, setCustomCategories }) 
               const info = expiryTone(r.expiryDate);
               return r.expiryDate ? (
                 <span>
-                  {r.expiryDate} {info && <Pill tone={info.tone}>{info.text}</Pill>}
+                  {formatDateDMY(r.expiryDate)} {info && <Pill tone={info.tone}>{info.text}</Pill>}
                 </span>
               ) : (
                 <span className="text-neutral-400">No expiry</span>
@@ -9487,10 +9598,10 @@ function LegalDocsTab({ docs, setDocs, customCategories, setCustomCategories }) 
               )}
             </Field>
             <Field label="Issue date">
-              <input type="date" className={inputCls} value={form.issueDate} onChange={(e) => setForm({ ...form, issueDate: e.target.value })} />
+              <DateInput className={inputCls} value={form.issueDate} onChange={(e) => setForm({ ...form, issueDate: e.target.value })} />
             </Field>
             <Field label="Expiry date (if applicable)">
-              <input type="date" className={inputCls} value={form.expiryDate} onChange={(e) => setForm({ ...form, expiryDate: e.target.value })} />
+              <DateInput className={inputCls} value={form.expiryDate} onChange={(e) => setForm({ ...form, expiryDate: e.target.value })} />
             </Field>
             <div className="col-span-2">
               <Field label="Notes">
@@ -10022,14 +10133,14 @@ function ProjectCompletionPrintLayout({ order, rec, employees, company }) {
         PROJECT COMPLETION REPORT
       </div>
       <div style={{ textAlign: "center", fontSize: "12px", color: "#555", marginBottom: "16px" }}>
-        Completed &amp; Dispatched on {dispatchDate}
+        Completed &amp; Dispatched on {formatDateDMY(dispatchDate)}
       </div>
 
       <table style={{ width: "100%", borderCollapse: "collapse", marginBottom: "16px" }}>
         <tbody>
           <tr><td style={labelCell}>Project / Order ID</td><td style={cell} colSpan={3}>{order.name}</td></tr>
           <tr><td style={labelCell}>Client</td><td style={cell} colSpan={3}>{order.client}</td></tr>
-          <tr><td style={labelCell}>Start Date</td><td style={cell}>{order.startDate}</td><td style={labelCell}>Deadline</td><td style={cell}>{order.deadline}</td></tr>
+          <tr><td style={labelCell}>Start Date</td><td style={cell}>{formatDateDMY(order.startDate)}</td><td style={labelCell}>Deadline</td><td style={cell}>{order.deadline}</td></tr>
         </tbody>
       </table>
 
@@ -10052,8 +10163,8 @@ function ProjectCompletionPrintLayout({ order, rec, employees, company }) {
                 <td style={cell}>{s.label}</td>
                 <td style={cell}>{st.responsibleId ? empName(st.responsibleId) : "\u2014"}</td>
                 <td style={cell}>{st.remarks || "\u2014"}</td>
-                <td style={cell}>{st.pmApprovedBy ? `${empName(st.pmApprovedBy)} (${st.pmApprovalDate})` : "\u2014"}</td>
-                <td style={cell}>{st.date || "\u2014"}</td>
+                <td style={cell}>{st.pmApprovedBy ? `${empName(st.pmApprovedBy)} (${formatDateDMY(st.pmApprovalDate)})` : "\u2014"}</td>
+                <td style={cell}>{formatDateDMY(st.date) || "\u2014"}</td>
               </tr>
             );
           })}
@@ -10351,7 +10462,7 @@ function ProductionWorkflowTab({ orders, setOrders, employees, workflow, setWork
                   {st.pmApproved ? (
                     <div className="flex items-center justify-between bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
                       <div className="text-xs text-emerald-700">
-                        &#x2713; Approved by <strong>{empName(st.pmApprovedBy) || "\u2014"}</strong> on {st.pmApprovalDate}
+                        &#x2713; Approved by <strong>{empName(st.pmApprovedBy) || "\u2014"}</strong> on {formatDateDMY(st.pmApprovalDate)}
                       </div>
                       <button
                         onClick={() => revokeApproval(detailOrder.id, stage.key)}
@@ -10427,9 +10538,9 @@ function ProductionWorkflowTab({ orders, setOrders, employees, workflow, setWork
                 if (st.status !== "Done") return null;
                 return (
                   <div key={s.key} className="text-xs bg-neutral-50 border border-neutral-200 rounded-lg px-3 py-2">
-                    <div className="font-semibold text-neutral-700">{s.label} <span className="text-neutral-400 font-normal">&#xB7; {st.date}</span></div>
+                    <div className="font-semibold text-neutral-700">{s.label} <span className="text-neutral-400 font-normal">&#xB7; {formatDateDMY(st.date)}</span></div>
                     {st.responsibleId && <div className="text-neutral-500">Responsible: {empName(st.responsibleId)}</div>}
-                    {st.pmApprovedBy && <div className="text-neutral-500">Approved by: {empName(st.pmApprovedBy)} (PM) on {st.pmApprovalDate}</div>}
+                    {st.pmApprovedBy && <div className="text-neutral-500">Approved by: {empName(st.pmApprovedBy)} (PM) on {formatDateDMY(st.pmApprovalDate)}</div>}
                     {st.remarks && <div className="text-neutral-500">"{st.remarks}"</div>}
                   </div>
                 );
@@ -10464,7 +10575,7 @@ function ProductionWorkflowTab({ orders, setOrders, employees, workflow, setWork
                         <td className="px-3 py-1.5 text-right">{r.qty}</td>
                         <td className="px-3 py-1.5 text-neutral-500">{r.unit || "\u2014"}</td>
                         <td className="px-3 py-1.5 text-neutral-500">{r.note || "\u2014"}</td>
-                        <td className="px-3 py-1.5">{r.requestedDate}</td>
+                        <td className="px-3 py-1.5">{formatDateDMY(r.requestedDate)}</td>
                         <td className="px-3 py-1.5">
                           <Pill tone={r.status === "Purchased" ? "green" : r.status === "Pending" ? "amber" : "gray"}>{r.status}</Pill>
                         </td>
