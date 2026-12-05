@@ -2757,7 +2757,7 @@ function Overview({ inventory, attendance, employees, finance, orders, payments 
           value={vendorDue.length}
           tone={vendorDue.length ? "danger" : "good"}
           blink={vendorDue.length > 0}
-          sub={vendorDue.length ? "Within 5 days or overdue" : "None due soon"}
+          sub={vendorDue.length ? `${vendorDue.filter((p) => p.daysLeft < 0).length} overdue \u00B7 ${vendorDue.filter((p) => p.daysLeft >= 0).length} due within 5 days` : "None due soon"}
         />
         <Card
           label="Invoices due soon"
@@ -7225,6 +7225,14 @@ function paymentReceived(p) {
 // Live status for a client invoice, derived from its installments + closing date -
 // computed on every render (not stored) so it never goes stale, e.g. it flips to
 // "Overdue" automatically once the closing date passes, even with no edits.
+// Vendor payment status shown everywhere: an unpaid bill whose due date has passed counts as Overdue,
+// even if its stored status is still "Pending". Paid always wins.
+function vendorStatus(p) {
+  if (p.status === "Paid") return "Paid";
+  if (p.dueDate && p.dueDate < todayISO()) return "Overdue";
+  return p.status;
+}
+
 // Vendor bills (payables) that are unpaid and due within `days` days, or already past due.
 function vendorDueSoon(payments, days = 5) {
   const today = todayISO();
@@ -7274,7 +7282,7 @@ function PaymentsTab({ payments, setPayments, partyType, partyRegistrations, ord
 
   // Status shown/aggregated for a row: live-computed from installments for Client
   // Payments, or the plain manual field for Vendor Payments (unchanged behaviour).
-  const displayStatus = (p) => (isClient ? clientPaymentStatus(p) : p.status);
+  const displayStatus = (p) => (isClient ? clientPaymentStatus(p) : vendorStatus(p));
 
   const addInstallment = () => {
     setForm((f) => ({
@@ -7351,10 +7359,10 @@ function PaymentsTab({ payments, setPayments, partyType, partyRegistrations, ord
   const fyTotal = fyPayments.reduce((s, p) => s + Number(p.amount || 0), 0);
   const fyOverdue = isClient
     ? fyPayments.filter((p) => displayStatus(p) === "Overdue").reduce((s, p) => s + (Number(p.amount || 0) - paymentReceived(p)), 0)
-    : fyPayments.filter((p) => p.status === "Overdue").reduce((s, p) => s + Number(p.amount), 0);
+    : fyPayments.filter((p) => displayStatus(p) === "Overdue").reduce((s, p) => s + Number(p.amount), 0);
   const fyPending = isClient
     ? fyPayments.filter((p) => displayStatus(p) === "Pending").reduce((s, p) => s + Number(p.amount || 0), 0)
-    : fyPayments.filter((p) => p.status === "Pending").reduce((s, p) => s + Number(p.amount), 0);
+    : fyPayments.filter((p) => displayStatus(p) === "Pending").reduce((s, p) => s + Number(p.amount), 0);
   const fyPartial = isClient
     ? fyPayments.filter((p) => displayStatus(p) === "Partially Paid").reduce((s, p) => s + (Number(p.amount || 0) - paymentReceived(p)), 0)
     : 0;
@@ -7428,7 +7436,7 @@ function PaymentsTab({ payments, setPayments, partyType, partyRegistrations, ord
               ]
             : []),
           { key: "date", label: "Date" },
-          { key: "dueDate", label: "Invoice due", render: (r) => r.dueDate || "\u2014" },
+          { key: "dueDate", label: "Invoice due", render: (r) => formatDateDMY(r.dueDate) },
           { key: "status", label: "Status", render: (r) => <Pill tone={statusTone[displayStatus(r)]}>{displayStatus(r)}</Pill> },
           { key: "reference", label: "Reference" },
           ...(!isClient ? [{ key: "poDetails", label: "PO details", render: (r) => (r.poDetails ? <span className="text-xs text-neutral-500 line-clamp-2" title={r.poDetails}>{r.poDetails}</span> : "\u2014") }] : []),
@@ -8366,7 +8374,8 @@ function PurchaseOrderTab({ purchaseOrders, setPurchaseOrders, payments = [], se
             render: (r) => {
               const pay = payments.find((p) => p.poId === r.id);
               if (!pay) return <span className="text-neutral-400">&#x2014;</span>;
-              return <Pill tone={{ Paid: "green", Pending: "amber", Overdue: "red" }[pay.status] || "gray"}>{pay.status}</Pill>;
+              const st = vendorStatus(pay);
+              return <Pill tone={{ Paid: "green", Pending: "amber", Overdue: "red" }[st] || "gray"}>{st}</Pill>;
             },
           },
           {
