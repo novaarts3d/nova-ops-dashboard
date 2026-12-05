@@ -32,6 +32,7 @@ const KEYS = {
   employeeMasters: "nova-employee-masters",
   inventoryMasters: "nova-inventory-masters",
   hrPolicies: "nova-hr-policies",
+  directorDesk: "nova-directors-desk",
 };
 
 // Persistence: Supabase Postgres (table `app_storage`, one row per key) - real
@@ -753,6 +754,7 @@ function AccessControlTab({ currentEmail }) {
 // the two never drift out of sync.
 const ALL_TABS = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
+  { id: "directorDesk", label: "Director's Desk", icon: CalendarDays },
   { id: "inventory", label: "Inventory", icon: Package },
   { id: "quotation", label: "Quotation", icon: FileText },
   { id: "orders", label: "Orders / Projects", icon: Briefcase },
@@ -2142,6 +2144,7 @@ export default function NovaOps() {
   const [timelineTags, setTimelineTags] = useState(DEFAULT_TIMELINE_TAGS);
   const [whatsappRecipients, setWhatsappRecipients] = useState([]);
   const [hrPolicies, setHrPolicies] = useState(DEFAULT_HR_POLICIES);
+  const [directorDesk, setDirectorDesk] = useState({ reminders: [], categories: DEFAULT_DESK_CATEGORIES });
   const [employeeMasters, setEmployeeMasters] = useState(DEFAULT_EMPLOYEE_MASTERS);
   const [inventoryMasters, setInventoryMasters] = useState(DEFAULT_INVENTORY_MASTERS);
   const [company, setCompany] = useState({ name: "NOVA", address: "", gstin: "" });
@@ -2231,6 +2234,7 @@ export default function NovaOps() {
       setQuotations(qt);
       setEmployeeMasters({ ...DEFAULT_EMPLOYEE_MASTERS, ...(await loadObj(KEYS.employeeMasters, {})) });
       setInventoryMasters({ ...DEFAULT_INVENTORY_MASTERS, ...(await loadObj(KEYS.inventoryMasters, {})) });
+      setDirectorDesk({ reminders: [], categories: DEFAULT_DESK_CATEGORIES, ...(await loadObj(KEYS.directorDesk, {})) });
       { const hp = await loadObj(KEYS.hrPolicies, null); if (hp && Array.isArray(hp.list)) setHrPolicies(hp.list); }
       if (qm.length) setQuotationMachines(qm);
       if (tt.length) setTimelineTags(tt);
@@ -2345,6 +2349,9 @@ export default function NovaOps() {
   useEffect(() => {
     if (!loading) saveObj(KEYS.hrPolicies, { list: hrPolicies });
   }, [hrPolicies, loading]);
+  useEffect(() => {
+    if (!loading) saveObj(KEYS.directorDesk, directorDesk);
+  }, [directorDesk, loading]);
 
   const tabs = ALL_TABS;
   const openPurchaseRequests = materialRequests.filter((r) => r.status === "Pending").length; // shown as a badge on the Inventory tab
@@ -2512,6 +2519,7 @@ export default function NovaOps() {
             setHrPolicies={setHrPolicies}
           />
         )}
+        {tab === "directorDesk" && <DirectorsDeskTab desk={directorDesk} setDesk={setDirectorDesk} />}
         {tab === "employerMaster" && <EmployerMasterTab company={company} setCompany={setCompany} />}
         {tab === "employees" && (
           <EmployeesTab
@@ -7831,6 +7839,280 @@ const blankChallan = () => ({
   challanType: "Others",
   items: [blankItemRow()],
 });
+
+// ===========================================================================
+// DIRECTOR'S DESK - daily / monthly reminders and activities with status tracking
+// ===========================================================================
+const DEFAULT_DESK_CATEGORIES = ["Meetings", "Finance", "Compliance", "Clients", "Team", "Personal", "Other"];
+const DESK_PRIORITIES = ["High", "Medium", "Low"];
+const DESK_STATUSES = ["Pending", "In Progress", "Completed"];
+const DESK_REPEATS = ["One-time", "Daily", "Monthly"];
+
+const addDaysISO = (iso, n) => {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+const addMonthsISO = (iso, n) => {
+  const [y, m, d] = iso.split("-").map(Number);
+  const target = new Date(Date.UTC(y, m - 1 + n, 1));
+  const last = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  target.setUTCDate(Math.min(d, last));
+  return target.toISOString().slice(0, 10);
+};
+
+// "Overdue" is worked out, never stored: an unfinished reminder whose due date has passed.
+const deskStatus = (r) => (r.status === "Completed" ? "Completed" : r.dueDate && r.dueDate < todayISO() ? "Overdue" : r.status);
+const deskStatusTone = { Completed: "green", Overdue: "red", Pending: "amber", "In Progress": "blue" };
+const deskPriorityTone = { High: "red", Medium: "amber", Low: "gray" };
+
+const blankReminder = () => ({ title: "", category: "", priority: "Medium", assignedDate: todayISO(), dueDate: todayISO(), repeat: "One-time", status: "Pending", notes: "" });
+
+function DirectorsDeskTab({ desk, setDesk }) {
+  const reminders = desk.reminders || [];
+  const categories = desk.categories || DEFAULT_DESK_CATEGORIES;
+  const [view, setView] = useState("list");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [categoryFilter, setCategoryFilter] = useState("all");
+  const [month, setMonth] = useState(thisMonthKey());
+  const [form, setForm] = useState(null); // reminder being added / edited
+  const [manageCats, setManageCats] = useState(false);
+
+  const setReminders = (list) => setDesk({ ...desk, reminders: list });
+  const monthOf = (r) => String(r.dueDate || r.assignedDate || "").slice(0, 7);
+
+  const counts = {
+    total: reminders.length,
+    overdue: reminders.filter((r) => deskStatus(r) === "Overdue").length,
+    pending: reminders.filter((r) => ["Pending", "In Progress"].includes(deskStatus(r))).length,
+    done: reminders.filter((r) => r.status === "Completed").length,
+  };
+  const pad = (n) => String(n).padStart(2, "0");
+
+  const visible = reminders
+    .filter((r) => statusFilter === "all" || deskStatus(r) === statusFilter)
+    .filter((r) => categoryFilter === "all" || r.category === categoryFilter)
+    .filter((r) => !month || monthOf(r) === month)
+    .sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)) || DESK_PRIORITIES.indexOf(a.priority) - DESK_PRIORITIES.indexOf(b.priority));
+
+  // Marking a Daily / Monthly reminder as Completed schedules the next one automatically.
+  const changeStatus = (r, status) => {
+    let list = reminders.map((x) => (x.id === r.id ? { ...x, status } : x));
+    if (status === "Completed" && r.status !== "Completed" && (r.repeat === "Daily" || r.repeat === "Monthly")) {
+      const step = (iso) => (r.repeat === "Daily" ? addDaysISO(iso, 1) : addMonthsISO(iso, 1));
+      const base = r.dueDate || r.assignedDate || todayISO();
+      list = [...list, { ...r, id: uid(), status: "Pending", assignedDate: step(r.assignedDate || base), dueDate: step(base) }];
+    }
+    setReminders(list);
+  };
+
+  const save = () => {
+    if (!form.title.trim()) return;
+    const clean = { ...form, title: form.title.trim() };
+    if (form.id) setReminders(reminders.map((x) => (x.id === form.id ? clean : x)));
+    else setReminders([...reminders, { ...clean, id: uid() }]);
+    setForm(null);
+  };
+  const remove = (r) => {
+    if (window.confirm(`Delete "${r.title}"?`)) setReminders(reminders.filter((x) => x.id !== r.id));
+  };
+  const clearCompleted = () => {
+    const n = reminders.filter((r) => r.status === "Completed").length;
+    if (n && window.confirm(`Delete all ${n} completed reminder${n === 1 ? "" : "s"}?`)) setReminders(reminders.filter((r) => r.status !== "Completed"));
+  };
+
+  const SummaryCard = ({ icon: Icon, value, label, tint, text }) => (
+    <div className={`rounded-2xl border p-4 flex items-center gap-4 ${tint.card}`}>
+      <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${tint.icon}`}><Icon size={22} className={text} /></div>
+      <div>
+        <div className={`text-3xl font-bold leading-none ${text}`}>{pad(value)}</div>
+        <div className="text-sm text-neutral-600 mt-1">{label}</div>
+      </div>
+    </div>
+  );
+
+  // ---- month calendar (reminders appear on their due date) ----
+  const calMonth = month || thisMonthKey();
+  const [cy, cm] = calMonth.split("-").map(Number);
+  const firstDow = (new Date(Date.UTC(cy, cm - 1, 1)).getUTCDay() + 6) % 7; // Monday first
+  const daysInCal = new Date(Date.UTC(cy, cm, 0)).getUTCDate();
+  const cells = [...Array(firstDow).fill(null), ...Array.from({ length: daysInCal }, (_, i) => i + 1)];
+  while (cells.length % 7) cells.push(null);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex justify-between items-center flex-wrap gap-3">
+        <h2 className="font-bold text-lg text-neutral-900 flex items-center gap-2"><CalendarDays size={20} className="text-red-600" /> Director's Desk</h2>
+        <AddButton onClick={() => setForm(blankReminder())} text="Add reminder" />
+      </div>
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <SummaryCard icon={CalendarDays} value={counts.total} label="Total Reminders" text="text-neutral-900" tint={{ card: "bg-white border-neutral-200", icon: "bg-violet-100" }} />
+        <SummaryCard icon={AlertTriangle} value={counts.overdue} label="Overdue" text="text-red-700" tint={{ card: "bg-red-50 border-red-200", icon: "bg-red-100" }} />
+        <SummaryCard icon={Clock} value={counts.pending} label="Pending" text="text-amber-700" tint={{ card: "bg-amber-50 border-amber-200", icon: "bg-amber-100" }} />
+        <SummaryCard icon={CheckCircle2} value={counts.done} label="Completed" text="text-emerald-700" tint={{ card: "bg-emerald-50 border-emerald-200", icon: "bg-emerald-100" }} />
+      </div>
+
+      <div className="bg-white border border-neutral-200 rounded-2xl p-4 space-y-3">
+        <div className="flex justify-between items-center flex-wrap gap-3">
+          <h3 className="font-bold text-neutral-900 flex items-center gap-2"><ClipboardList size={18} className="text-red-600" /> Reminders List</h3>
+          <div className="flex items-center gap-2 flex-wrap">
+            <select className={inputCls} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+              <option value="all">All Status</option>
+              <option>Overdue</option>
+              {DESK_STATUSES.map((s) => <option key={s}>{s}</option>)}
+            </select>
+            <select className={inputCls} value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>
+              <option value="all">All Categories</option>
+              {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+            <input type="month" className={inputCls} value={month} onChange={(e) => setMonth(e.target.value)} title="Month (clear to show all)" />
+            <div className="flex rounded-lg overflow-hidden border border-neutral-200">
+              <button aria-label="Calendar view" onClick={() => setView("calendar")} className={`px-2.5 py-2 ${view === "calendar" ? "bg-red-600 text-white" : "bg-white text-neutral-500 hover:bg-neutral-50"}`}><CalendarDays size={16} /></button>
+              <button aria-label="List view" onClick={() => setView("list")} className={`px-2.5 py-2 ${view === "list" ? "bg-red-600 text-white" : "bg-white text-neutral-500 hover:bg-neutral-50"}`}><ClipboardList size={16} /></button>
+            </div>
+          </div>
+        </div>
+
+        {view === "list" ? (
+          <>
+            <div className="overflow-x-auto border border-neutral-200 rounded-xl">
+              <table className="w-full text-sm min-w-[860px]">
+                <thead className="bg-neutral-50 text-neutral-500 text-xs uppercase tracking-wide">
+                  <tr>
+                    <th className="px-3 py-2.5 text-left">S.No.</th>
+                    <th className="px-3 py-2.5 text-left">Reminder / Activity</th>
+                    <th className="px-3 py-2.5 text-left">Priority</th>
+                    <th className="px-3 py-2.5 text-left">Assigned Date</th>
+                    <th className="px-3 py-2.5 text-left">Due Date</th>
+                    <th className="px-3 py-2.5 text-left">Repeat</th>
+                    <th className="px-3 py-2.5 text-left">Status</th>
+                    <th className="px-3 py-2.5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visible.length === 0 && (
+                    <tr><td colSpan={8} className="px-4 py-10 text-center text-neutral-400">{reminders.length ? "No reminders match these filters." : "No reminders yet \u2014 click \u201CAdd reminder\u201D."}</td></tr>
+                  )}
+                  {visible.map((r, i) => {
+                    const st = deskStatus(r);
+                    return (
+                      <tr key={r.id} className={`border-t border-neutral-100 ${st === "Completed" ? "bg-neutral-50/60" : ""}`}>
+                        <td className="px-3 py-3 text-neutral-500">{i + 1}</td>
+                        <td className="px-3 py-3">
+                          <div className={`font-semibold ${st === "Completed" ? "line-through text-neutral-400" : "text-neutral-800"}`}>{r.title}</div>
+                          <div className="text-xs text-neutral-400">{[r.category, r.notes].filter(Boolean).join(" \u00B7 ")}</div>
+                        </td>
+                        <td className="px-3 py-3"><Pill tone={deskPriorityTone[r.priority]}>{r.priority}</Pill></td>
+                        <td className="px-3 py-3 whitespace-nowrap text-neutral-600">{formatDateDMY(r.assignedDate)}</td>
+                        <td className={`px-3 py-3 whitespace-nowrap ${st === "Overdue" ? "text-red-600 font-semibold" : "text-neutral-600"}`}>{formatDateDMY(r.dueDate)}</td>
+                        <td className="px-3 py-3 text-neutral-500">{r.repeat}</td>
+                        <td className="px-3 py-3">
+                          <select
+                            value={r.status}
+                            onChange={(e) => changeStatus(r, e.target.value)}
+                            className={`text-xs font-semibold rounded-full border px-2 py-1 ${st === "Overdue" ? "border-red-300 bg-red-50 text-red-700" : st === "Completed" ? "border-emerald-200 bg-emerald-50 text-emerald-700" : st === "In Progress" ? "border-blue-200 bg-blue-50 text-blue-700" : "border-amber-200 bg-amber-50 text-amber-700"}`}
+                          >
+                            {DESK_STATUSES.map((s) => <option key={s} value={s}>{s === r.status && st === "Overdue" ? `${s} (Overdue)` : s}</option>)}
+                          </select>
+                        </td>
+                        <td className="px-3 py-3">
+                          <div className="flex justify-end gap-3 text-neutral-400">
+                            <button aria-label="Edit" className="hover:text-red-600" onClick={() => setForm({ ...r })}><Pencil size={15} /></button>
+                            <button aria-label="Delete" className="hover:text-red-600" onClick={() => remove(r)}><Trash2 size={15} /></button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {counts.done > 0 && (
+              <div className="flex justify-end">
+                <button onClick={clearCompleted} className="text-xs font-semibold text-red-600 hover:underline">Delete all completed ({counts.done})</button>
+              </div>
+            )}
+          </>
+        ) : (
+          <div>
+            <div className="grid grid-cols-7 text-xs font-semibold text-neutral-500 text-center mb-1">
+              {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => <div key={d} className="py-1">{d}</div>)}
+            </div>
+            <div className="grid grid-cols-7 gap-1">
+              {cells.map((day, i) => {
+                const iso = day ? `${calMonth}-${pad(day)}` : null;
+                const items = day ? reminders.filter((r) => r.dueDate === iso && (statusFilter === "all" || deskStatus(r) === statusFilter) && (categoryFilter === "all" || r.category === categoryFilter)) : [];
+                return (
+                  <div key={i} className={`min-h-[84px] rounded-lg border p-1 ${day ? (iso === todayISO() ? "border-red-400 bg-red-50/40" : "border-neutral-200 bg-white") : "border-transparent"}`}>
+                    {day && <div className="text-[11px] text-neutral-400 mb-0.5">{day}</div>}
+                    {items.map((r) => (
+                      <button key={r.id} onClick={() => setForm({ ...r })} title={r.title}
+                        className={`block w-full text-left truncate text-[11px] font-semibold rounded px-1 py-0.5 mb-0.5 ${deskStatus(r) === "Completed" ? "bg-emerald-100 text-emerald-700 line-through" : deskStatus(r) === "Overdue" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-700"}`}>
+                        {r.title}
+                      </button>
+                    ))}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {manageCats && (
+        <ManageListModal
+          title="Manage categories"
+          items={categories}
+          onChange={(list, close) => { if (close) setManageCats(false); else setDesk({ ...desk, categories: list }); }}
+        />
+      )}
+
+      {form && (
+        <Modal title={form.id ? "Edit reminder" : "Add reminder"} onClose={() => setForm(null)}>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="col-span-2">
+              <Field label="Reminder / Activity">
+                <input className={inputCls} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="e.g. Review monthly GST filing" />
+              </Field>
+            </div>
+            <MasterSelect label="Category" value={form.category} onChange={(v) => setForm({ ...form, category: v })} options={categories} onManage={() => setManageCats(true)} />
+            <Field label="Priority">
+              <select className={inputCls} value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value })}>
+                {DESK_PRIORITIES.map((p) => <option key={p}>{p}</option>)}
+              </select>
+            </Field>
+            <Field label="Assigned Date">
+              <DateInput className={inputCls} value={form.assignedDate} onChange={(e) => setForm({ ...form, assignedDate: e.target.value })} />
+            </Field>
+            <Field label="Due Date">
+              <DateInput className={inputCls} value={form.dueDate} onChange={(e) => setForm({ ...form, dueDate: e.target.value })} />
+            </Field>
+            <Field label="Repeat">
+              <select className={inputCls} value={form.repeat} onChange={(e) => setForm({ ...form, repeat: e.target.value })}>
+                {DESK_REPEATS.map((p) => <option key={p}>{p}</option>)}
+              </select>
+              {form.repeat !== "One-time" && <span className="text-[11px] text-neutral-400">When marked Completed, the next {form.repeat === "Daily" ? "day's" : "month's"} reminder is created automatically.</span>}
+            </Field>
+            <Field label="Status">
+              <select className={inputCls} value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
+                {DESK_STATUSES.map((p) => <option key={p}>{p}</option>)}
+              </select>
+            </Field>
+            <div className="col-span-2">
+              <Field label="Notes (optional)">
+                <input className={inputCls} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+              </Field>
+            </div>
+          </div>
+          <div className="mt-4 flex justify-end">
+            <AddButton onClick={save} text={form.id ? "Update reminder" : "Save reminder"} />
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}
 
 // ---------- EMPLOYER MASTER DATA ----------
 // Company-level master data. Sub-tabs along the top (just "Company Details" for now) so more
