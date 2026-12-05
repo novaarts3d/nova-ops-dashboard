@@ -2306,10 +2306,15 @@ export default function NovaOps() {
         };
         const idx = next.findIndex((p) => p.poId === po.id);
         if (idx < 0) {
-          next.push({ id: uid(), ...synced, status: "Pending", orderRef: "", dueDate: "", installments: [], poId: po.id });
+          next.push({ id: uid(), ...synced, status: "Pending", orderRef: po.projectId || "", dueDate: "", installments: [], poId: po.id });
           changed = true;
         } else if (Object.keys(synced).some((k) => String(next[idx][k] ?? "") !== String(synced[k] ?? ""))) {
           next[idx] = { ...next[idx], ...synced };
+          changed = true;
+        }
+        // A project chosen on the PO flows to Vendor Payments (it is never blanked out from here).
+        if (idx >= 0 && po.projectId && next[idx].orderRef !== po.projectId) {
+          next[idx] = { ...next[idx], orderRef: po.projectId, nonProject: false, purpose: "" };
           changed = true;
         }
       });
@@ -2489,6 +2494,8 @@ export default function NovaOps() {
             company={company}
             setPrintContent={setPrintContent}
             setPrintTitle={setPrintTitle}
+            masters={inventoryMasters}
+            setMasters={setInventoryMasters}
           />
         )}
         {tab === "attendance" && (
@@ -2591,6 +2598,7 @@ export default function NovaOps() {
             setPurchaseOrders={setPurchaseOrders}
             payments={payments}
             setPayments={setPayments}
+            orders={orders}
             company={company}
             partyRegistrations={partyRegistrations}
             setPrintContent={setPrintContent}
@@ -2828,6 +2836,7 @@ const DEFAULT_INVENTORY_MASTERS = {
   categories: [],
   units: ["pcs", "Kgs", "Litres", "Meters", "Box", "Set"],
   // Vendor Payments: purposes for purchases that aren't tied to a project (consumables, office items-)
+  assetCategories: ["Computers", "Electrical Equipments & Fittings", "Furniture & Fixtures", "Office Equipment", "Safety Equipment", "Plant & Machinery"],
   purposes: ["Consumables", "Office Supplies", "Maintenance & Repairs", "Housekeeping", "Utilities", "Other"],
 };
 
@@ -3501,6 +3510,7 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
         <table ref={tableRef} dir="ltr" className="w-full text-sm min-w-[1220px]">
           <thead className="bg-red-50 text-red-700 text-xs font-semibold uppercase tracking-wide sticky top-0 z-10">
             <tr>
+              <th className="px-4 py-2.5 text-left whitespace-nowrap">S.No.</th>
               <SortHeader label="Date" sortField="lastTxnDate" />
               <SortHeader label="Material" sortField="name" />
               <SortHeader label="Unit" sortField="unit" />
@@ -3517,19 +3527,20 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
           <tbody>
             {sortedItems.length === 0 && (
               <tr>
-                <td colSpan={12} className="px-4 py-10 text-center text-sm text-neutral-400">
+                <td colSpan={13} className="px-4 py-10 text-center text-sm text-neutral-400">
                   {q || categoryFilter !== "all" || stockFilter !== "all"
                     ? "No items match your filters."
                     : "No inventory items yet. Add your first material to start tracking stock."}
                 </td>
               </tr>
             )}
-            {sortedItems.map((item) => {
+            {sortedItems.map((item, rowNo) => {
               const cc = categoryColor(item.category);
               const status = stockStatus(item);
               const alreadySentToOpex = item.sentToOpex || entries.some((e) => e.inventoryItemId === item.id);
               return (
                 <tr key={item.id} className="border-t border-neutral-100 hover:bg-neutral-50/60 transition">
+                  <td className="px-4 py-3 text-neutral-500 whitespace-nowrap">{rowNo + 1}</td>
                   <td className="px-4 py-3 text-neutral-500 whitespace-nowrap">{formatDateDMY(item.lastTxnDate)}</td>
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-3">
@@ -3638,6 +3649,7 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
               <table className="w-full text-sm min-w-[1000px]">
                 <thead className="bg-red-50 text-red-700 text-xs font-semibold uppercase tracking-wide">
                   <tr>
+                    <th className="px-4 py-2.5 whitespace-nowrap text-left">S.No.</th>
                     {["Date", "Material", "Unit", "Qty", "Unit Cost", "Total Value", "From purchase of", "Project ID"].map((h, i) => (
                       <th key={h} className={`px-4 py-2.5 whitespace-nowrap ${i >= 3 && i <= 5 ? "text-right" : "text-left"}`}>{h}</th>
                     ))}
@@ -3645,12 +3657,13 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
                 </thead>
                 <tbody>
                   {issueFiltered.length === 0 && (
-                    <tr><td colSpan={8} className="px-4 py-10 text-center text-sm text-neutral-400">
+                    <tr><td colSpan={9} className="px-4 py-10 text-center text-sm text-neutral-400">
                       {issueRows.length === 0 ? "Nothing issued yet \u2014 add material to a project in Project Track Sheet and it will appear here." : "No issued material matches your search."}
                     </td></tr>
                   )}
-                  {issueFiltered.map((r) => (
+                  {issueFiltered.map((r, rowNo) => (
                     <tr key={r.id} className="border-t border-neutral-100">
+                      <td className="px-4 py-2 whitespace-nowrap text-neutral-500">{rowNo + 1}</td>
                       <td className="px-4 py-2 whitespace-nowrap">{formatDateDMY(r.date)}</td>
                       <td className="px-4 py-2">{r.itemName}{r.sku ? <span className="text-[11px] text-neutral-400"> &#xB7; {r.sku}</span> : null}</td>
                       <td className="px-4 py-2">{r.unit}</td>
@@ -3728,10 +3741,7 @@ function InventoryTab({ items, setItems, entries, setEntries, materialRequests, 
 }
 
 // ---------- ASSET MANAGEMENT ----------
-const ASSET_CATEGORIES = [
-  "Computers", "Electrical Equipments & Fittings", "Furniture & Fixtures",
-  "Office Equipment", "Safety Equipment", "Plant & Machinery",
-];
+const ASSET_CATEGORIES = DEFAULT_INVENTORY_MASTERS.assetCategories; // defaults; the live list is managed in Asset Management -> Category -> Manage
 const BLANK_ASSET = { name: "", category: ASSET_CATEGORIES[0], assetId: "", value: "", purchaseDate: "", expiryDate: "" };
 
 const ASSET_EXPORT_COLUMNS = [
@@ -3745,7 +3755,9 @@ const ASSET_EXPORT_COLUMNS = [
   { label: "Source", value: (a) => (a.fromCapex ? "CAPEX" : "Manual") },
 ];
 
-function AssetsTab({ assets, setAssets, company, setPrintContent, setPrintTitle }) {
+function AssetsTab({ assets, setAssets, company, setPrintContent, setPrintTitle, masters, setMasters = () => {} }) {
+  const [manageCats, setManageCats] = useState(false);
+  const categoryList = (masters && masters.assetCategories) || ASSET_CATEGORIES;
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [activeId, setActiveId] = useState(null);
@@ -3797,7 +3809,7 @@ function AssetsTab({ assets, setAssets, company, setPrintContent, setPrintTitle 
             onChange={(e) => setCategoryFilter(e.target.value)}
           >
             <option value="All">All Categories</option>
-            {ASSET_CATEGORIES.map((c) => (
+            {[...categoryList, ...assets.map((a) => a.category).filter((c) => c && !categoryList.includes(c))].filter((c, i, arr) => arr.indexOf(c) === i).map((c) => (
               <option key={c} value={c}>{c}</option>
             ))}
           </select>
@@ -3861,6 +3873,13 @@ function AssetsTab({ assets, setAssets, company, setPrintContent, setPrintTitle 
         onDelete={(id) => setAssets(assets.filter((a) => a.id !== id))}
         onEdit={openEdit}
       />
+      {manageCats && (
+        <ManageListModal
+          title="Manage asset categories"
+          items={categoryList}
+          onChange={(list, close) => { if (close) setManageCats(false); else setMasters({ ...(masters || DEFAULT_INVENTORY_MASTERS), assetCategories: list }); }}
+        />
+      )}
       {open && (
         <Modal title={editingId ? "Edit asset" : "Add asset"} onClose={() => setOpen(false)}>
           <div className="grid grid-cols-2 gap-3">
@@ -3869,11 +3888,13 @@ function AssetsTab({ assets, setAssets, company, setPrintContent, setPrintTitle 
                 <input className={inputCls} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Dell Latitude Laptop" />
               </Field>
             </div>
-            <Field label="Category">
-              <select className={inputCls} value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
-                {ASSET_CATEGORIES.map((c) => <option key={c}>{c}</option>)}
-              </select>
-            </Field>
+            <MasterSelect
+              label="Category"
+              value={form.category}
+              onChange={(v) => setForm({ ...form, category: v })}
+              options={categoryList}
+              onManage={() => setManageCats(true)}
+            />
             <Field label="Asset ID">
               <input
                 className={inputCls}
@@ -5000,6 +5021,7 @@ function InventoryPrintLayout({ items, company }) {
       <table style={{ width: "100%", borderCollapse: "collapse" }}>
         <thead>
           <tr style={{ background: "#f3f3f3" }}>
+            <th style={cell}>S.No.</th>
             <th style={cell}>Material</th>
             <th style={cell}>Stockgroup</th>
             <th style={cell}>Vendor</th>
@@ -5011,6 +5033,7 @@ function InventoryPrintLayout({ items, company }) {
         <tbody>
           {items.map((i, idx) => (
             <tr key={i.id || idx}>
+              <td style={cell}>{idx + 1}</td>
               <td style={cell}>{i.name}</td>
               <td style={cell}>{i.category}</td>
               <td style={cell}>{i.vendor || "\u2014"}</td>
@@ -7354,6 +7377,7 @@ function PaymentsTab({ payments, setPayments, partyType, partyRegistrations, ord
       amount: poGrandTotal(po),
       date: po.date || f.date,
       reference: po.poNumber,
+      ...(po.projectId ? { orderRef: po.projectId, nonProject: false, purpose: "" } : {}),
       poDetails: (po.items || []).filter((i) => i.description).map((i) => `${i.description} \u00D7 ${i.qty || 0} ${i.unit || ""}`.trim()).join("; "),
     }));
   };
@@ -8347,6 +8371,7 @@ const blankPurchaseOrder = () => ({
   vendorName: "",
   vendorAddress: "",
   vendorGstin: "",
+  projectId: "", // Project ID from Orders/Projects; "" = not project related (utilities, consumables, office...)
   deliveryAddress: "",
   taxType: "CGST_SGST", // "CGST_SGST" | "IGST" | "None"
   notes: "",
@@ -8360,14 +8385,32 @@ function poGrandTotal(po) {
   return subtotal + Math.round(subtotal * rate);
 }
 
-function PurchaseOrderTab({ purchaseOrders, setPurchaseOrders, payments = [], setPayments = () => {}, company, partyRegistrations, setPrintContent, setPrintTitle }) {
+function PurchaseOrderTab({ purchaseOrders, setPurchaseOrders, payments = [], setPayments = () => {}, orders = [], company, partyRegistrations, setPrintContent, setPrintTitle }) {
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [activeId, setActiveId] = useState(null);
   const [form, setForm] = useState(blankPurchaseOrder());
   const [poNumberWarning, setPoNumberWarning] = useState("");
+  const [projectFilter, setProjectFilter] = useState("all"); // "all" | "none" | a Project ID
+  const [sortBy, setSortBy] = useState("project"); // "project" | "newest"
 
   const vendorRecords = partyRegistrations.filter((r) => r.partyType === "Vendor");
+
+  // Project IDs available to pick (from Orders/Projects) plus any already used on a PO.
+  const projectOptions = [...new Set([...(orders || []).map((o) => o.name), ...purchaseOrders.map((p) => p.projectId)].filter(Boolean))];
+  const projectIdsUsed = [...new Set(purchaseOrders.map((p) => p.projectId).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  // Newest PO first within a group. Project-wise sort groups POs by Project ID (A-Z, natural order) and puts
+  // non-project purchases (utilities, consumables...) at the end.
+  const visiblePOs = purchaseOrders
+    .filter((po) => projectFilter === "all" || (projectFilter === "none" ? !po.projectId : po.projectId === projectFilter))
+    .sort((a, b) => {
+      if (sortBy === "project") {
+        if (!!a.projectId !== !!b.projectId) return a.projectId ? -1 : 1;
+        const c = (a.projectId || "").localeCompare(b.projectId || "", undefined, { numeric: true });
+        if (c) return c;
+      }
+      return a.poNumber < b.poNumber ? 1 : -1;
+    });
 
   const openAdd = () => {
     setForm({ ...blankPurchaseOrder(), poNumber: nextPoNumber(purchaseOrders) });
@@ -8431,7 +8474,23 @@ function PurchaseOrderTab({ purchaseOrders, setPurchaseOrders, payments = [], se
         <h2 className="font-bold text-lg text-neutral-900">Purchase Orders</h2>
         <p className="text-xs text-neutral-400 mt-0.5">Raise a purchase order for a vendor &#x2014; print it or save as PDF.</p>
       </div>
-      <div className="flex justify-end">
+      <div className="flex justify-between items-center flex-wrap gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          <select className={`${inputCls} w-56`} value={projectFilter} onChange={(e) => setProjectFilter(e.target.value)}>
+            <option value="all">All projects</option>
+            {projectIdsUsed.map((pj) => <option key={pj} value={pj}>{pj}</option>)}
+            <option value="none">Not project related</option>
+          </select>
+          <select className={`${inputCls} w-48`} value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
+            <option value="project">Sort: Project ID</option>
+            <option value="newest">Sort: Newest first</option>
+          </select>
+          {projectFilter !== "all" && (
+            <span className="text-sm text-neutral-500">
+              {visiblePOs.length} PO{visiblePOs.length === 1 ? "" : "s"} &#xB7; <span className="font-semibold text-neutral-800">{fmt(visiblePOs.reduce((t, po) => t + poGrandTotal(po), 0))}</span>
+            </span>
+          )}
+        </div>
         <AddButton onClick={openAdd} text="New purchase order" />
       </div>
       <Table
@@ -8439,6 +8498,7 @@ function PurchaseOrderTab({ purchaseOrders, setPurchaseOrders, payments = [], se
         columns={[
           { key: "poNumber", label: "PO No." },
           { key: "date", label: "Date" },
+          { key: "projectId", label: "Project ID", render: (r) => (r.projectId ? <Pill tone="blue">{r.projectId}</Pill> : <span className="text-neutral-400">&#x2014;</span>) },
           { key: "vendorName", label: "Vendor" },
           {
             key: "taxType",
@@ -8472,7 +8532,7 @@ function PurchaseOrderTab({ purchaseOrders, setPurchaseOrders, payments = [], se
             ),
           },
         ]}
-        rows={[...purchaseOrders].sort((a, b) => (a.poNumber < b.poNumber ? 1 : -1))}
+        rows={visiblePOs}
         onDelete={(id) => {
           setPurchaseOrders(purchaseOrders.filter((p) => p.id !== id));
           setPayments((prev) => prev.filter((p) => p.poId !== id)); // remove its Vendor Payments record too
@@ -8542,6 +8602,12 @@ function PurchaseOrderTab({ purchaseOrders, setPurchaseOrders, payments = [], se
                 <option value="CGST_SGST">CGST + SGST (Intra-state)</option>
                 <option value="IGST">IGST (Inter-state)</option>
                 <option value="None">None</option>
+              </select>
+            </Field>
+            <Field label="Project ID">
+              <select className={inputCls} value={form.projectId || ""} onChange={(e) => setForm({ ...form, projectId: e.target.value })}>
+                <option value="">&#x2014; Not project related (utilities, consumables, office) &#x2014;</option>
+                {projectOptions.map((pj) => <option key={pj} value={pj}>{pj}</option>)}
               </select>
             </Field>
           </div>
@@ -8681,6 +8747,7 @@ function PurchaseOrderPrintLayout({ po, company }) {
           <h2 style={{ fontSize: 18, margin: 0 }}>PURCHASE ORDER</h2>
           <p style={{ fontSize: 12, margin: 0 }}>PO No: <strong>{po.poNumber}</strong></p>
           <p style={{ fontSize: 12, margin: 0 }}>Date: {formatDateDMY(po.date)}</p>
+          {po.projectId ? <p style={{ fontSize: 12, margin: 0 }}>Project ID: <strong>{po.projectId}</strong></p> : null}
         </div>
       </div>
 
